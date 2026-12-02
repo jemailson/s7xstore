@@ -144,7 +144,7 @@ router.delete('/:id/permanent', requireRoles(config.roles.OWNER), async (req, re
 
 router.post('/bulk', requireRoles(config.roles.OWNER), async (req, res) => {
   try {
-    const { platform, duration_days, keys } = req.body || {};
+    const { platform, duration_days, plan, keys } = req.body || {};
     
     let keyCodes = [];
     if (typeof keys === 'string') {
@@ -158,6 +158,7 @@ router.post('/bulk', requireRoles(config.roles.OWNER), async (req, res) => {
     const result = await reservoirService.addBulkKeys({
       platform,
       durationDays: parseFloat(duration_days),
+      plan,
       keyCodes,
       actor: req.user
     });
@@ -188,7 +189,7 @@ router.get('/products', async (req, res) => {
 
 router.post('/claim-from-stock', async (req, res) => {
   try {
-    const { platform, duration_days, quantity, target_user_id } = req.body || {};
+    const { platform, duration_days, plan, quantity, target_user_id } = req.body || {};
     if (!platform) return res.status(400).json({ error: 'Produto não informado.' });
 
     let userId = req.user.id;
@@ -201,6 +202,7 @@ router.post('/claim-from-stock', async (req, res) => {
     const keys = await reservoirService.claimKeyForUser({
       platform,
       durationDays: parseFloat(duration_days || 30),
+      plan,
       quantity,
       userId,
       actor: req.user,
@@ -215,10 +217,10 @@ router.post('/claim-from-stock', async (req, res) => {
 
 router.get('/reservoir/stock', requireRoles(config.roles.OWNER, config.roles.ADMIN), async (req, res) => {
   try {
-    const { platform, duration_days } = req.query;
+    const { platform, duration_days, plan } = req.query;
     if (!platform || !duration_days) return res.status(400).json({ error: 'Faltam parâmetros.' });
     
-    const keys = await reservoirService.listStock(platform, parseFloat(duration_days));
+    const keys = await reservoirService.listStock(platform, parseFloat(duration_days), plan || '');
     return res.json({ keys });
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -236,10 +238,10 @@ router.delete('/reservoir/stock/:id', requireRoles(config.roles.OWNER, config.ro
 
 router.delete('/reservoir/stock-bulk/all', requireRoles(config.roles.OWNER, config.roles.ADMIN), async (req, res) => {
   try {
-    const { platform, duration_days } = req.query;
+    const { platform, duration_days, plan } = req.query;
     if (!platform || !duration_days) return res.status(400).json({ error: 'Faltam parâmetros.' });
     
-    await reservoirService.deleteBulkStockKeys(platform, parseFloat(duration_days), req.user);
+    await reservoirService.deleteBulkStockKeys(platform, parseFloat(duration_days), req.user, plan || '');
     return res.json({ message: 'Keys removidas do estoque com sucesso.' });
   } catch (err) {
     return res.status(400).json({ error: err.message });

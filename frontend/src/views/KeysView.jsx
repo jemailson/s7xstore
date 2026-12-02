@@ -49,6 +49,7 @@ export default function KeysView({ user, onUserUpdate }) {
   const [products, setProducts] = useState([])
   const [loadingProducts, setLoadingProducts] = useState(false)
   const [selectedPlatform, setSelectedPlatform] = useState('')
+  const [selectedPlan, setSelectedPlan] = useState('')
   const [selectedDuration, setSelectedDuration] = useState(DEFAULT_DURATIONS[0])
   const [generating, setGenerating] = useState(false)
   const [generatedKey, setGeneratedKey] = useState(null)
@@ -71,19 +72,54 @@ export default function KeysView({ user, onUserUpdate }) {
     })
   }, [products])
 
+  const availablePlans = useMemo(() => {
+    if (!selectedPlatform) return []
+    const seen = new Set()
+    const plans = []
+    for (const p of products) {
+      if (p.platform !== selectedPlatform || !p.plan) continue
+      if (seen.has(p.plan)) continue
+      seen.add(p.plan)
+      plans.push({
+        plan: p.plan,
+        label: p.plan_label || p.plan
+      })
+    }
+    return plans
+  }, [products, selectedPlatform])
+
+  useEffect(() => {
+    if (availablePlans.length > 0) {
+      if (!availablePlans.some(p => p.plan === selectedPlan)) {
+        setSelectedPlan(availablePlans[0].plan)
+      }
+    } else if (selectedPlan !== '') {
+      setSelectedPlan('')
+    }
+  }, [availablePlans, selectedPlan])
+
+  const selectedPlatformName = useMemo(() => {
+    const found = uniquePlatforms.find(p => p.platform === selectedPlatform)
+    return found?.platform_name || selectedPlatform || ''
+  }, [uniquePlatforms, selectedPlatform])
+
   const availableDurations = useMemo(() => {
     if (!selectedPlatform) return DEFAULT_DURATIONS
-    const matching = products.filter(p => p.platform === selectedPlatform)
+    const matching = products.filter(p =>
+      p.platform === selectedPlatform &&
+      (availablePlans.length === 0 || (p.plan || '') === selectedPlan)
+    )
     if (matching.length === 0) {
       return DEFAULT_DURATIONS
     }
     return matching.map(p => ({
       days: p.duration_days,
       label: p.duration_label || formatDuration(p.duration_days),
+      plan: p.plan || '',
       credits: p.credits !== undefined ? p.credits : 1.0,
       count: p.count || 0
     }))
-  }, [products, selectedPlatform])
+  }, [products, selectedPlatform, availablePlans, selectedPlan])
 
   useEffect(() => {
     if (availableDurations.length > 0) {
@@ -102,13 +138,13 @@ export default function KeysView({ user, onUserUpdate }) {
   const platformStock = useMemo(() => {
     const map = {}
     for (const p of products) {
-      const key = `${p.platform}__${p.duration_days}`
+      const key = `${p.platform}__${p.duration_days}__${p.plan || ''}`
       map[key] = parseInt(p.count || 0, 10)
     }
     return map
   }, [products])
 
-  const currentStock = platformStock[`${selectedPlatform}__${selectedDuration?.days}`] ?? 0
+  const currentStock = platformStock[`${selectedPlatform}__${selectedDuration?.days}__${selectedPlan || ''}`] ?? 0
   const totalCost = parseFloat(((selectedDuration?.credits || 1.0) * quantity).toFixed(2))
 
   async function loadKeys() {
@@ -184,6 +220,9 @@ export default function KeysView({ user, onUserUpdate }) {
         platform: selectedPlatform,
         duration_days: selectedDuration.days,
         quantity
+      }
+      if (selectedPlan) {
+        payload.plan = selectedPlan
       }
       if (isAdminOrOwner && targetUserId) {
         payload.target_user_id = targetUserId
@@ -283,7 +322,25 @@ export default function KeysView({ user, onUserUpdate }) {
                         </button>
                       </div>
                     </td>
-                    <td>{formatDuration(key.duration_days)}</td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <span>{formatDuration(key.duration_days)}</span>
+                        {key.plan && (
+                          <span
+                            className="badge"
+                            style={{
+                              fontSize: '0.68rem',
+                              padding: '2px 7px',
+                              background: key.plan === 'advanced' ? 'rgba(139, 92, 246, 0.2)' : 'rgba(56, 189, 248, 0.16)',
+                              color: key.plan === 'advanced' ? '#c4b5fd' : '#7dd3fc',
+                              border: `1px solid ${key.plan === 'advanced' ? 'rgba(139, 92, 246, 0.45)' : 'rgba(56, 189, 248, 0.4)'}`
+                            }}
+                          >
+                            {key.plan === 'advanced' ? 'Advanced' : key.plan === 'basic' ? 'Basic' : key.plan}
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td>
                       <div className="device-cell" title={key.device_info || key.device_id || ''}>
                         {key.device_info || key.device_id || '—'}
@@ -393,6 +450,17 @@ export default function KeysView({ user, onUserUpdate }) {
                   ))}
                 </select>
               </div>
+
+              {availablePlans.length > 0 && (
+                <div className="input-group" style={{ marginTop: '16px' }}>
+                  <label>PLANO ({selectedPlatformName.toUpperCase()})</label>
+                  <select value={selectedPlan} onChange={e => setSelectedPlan(e.target.value)} style={{ width: '100%' }}>
+                    {availablePlans.map((pl, i) => (
+                      <option key={i} value={pl.plan}>{pl.label}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="input-group" style={{ marginTop: '16px' }}>
                 <label>DURAÇÃO DO ACESSO</label>

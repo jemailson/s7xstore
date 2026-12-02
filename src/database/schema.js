@@ -203,6 +203,9 @@ async function initSchema(db, isPg = false) {
       `);
     } catch (e) {}
     try { await db.query("ALTER TABLE public_files ADD COLUMN IF NOT EXISTS tutorial_url TEXT;"); } catch (e) {}
+    try { await db.query("ALTER TABLE key_reservoir ADD COLUMN IF NOT EXISTS plan VARCHAR(100) NOT NULL DEFAULT '';"); } catch (e) {}
+    try { await db.query("ALTER TABLE keys ADD COLUMN IF NOT EXISTS plan VARCHAR(100) DEFAULT NULL;"); } catch (e) {}
+    try { await db.query("CREATE INDEX IF NOT EXISTS idx_key_reservoir_plat_dur_plan_status ON key_reservoir(platform, duration_days, plan, status);"); } catch (e) {}
     try { await db.query("DELETE FROM key_reservoir WHERE status = 'used';"); } catch (e) {}
     try {
       await db.query(`
@@ -420,6 +423,8 @@ async function initSchema(db, isPg = false) {
     } catch (e) {}
     try { db.prepare("ALTER TABLE public_files ADD COLUMN tutorial_url TEXT").run(); } catch (e) {}
     try { db.prepare("ALTER TABLE platforms ADD COLUMN durations TEXT").run(); } catch (e) {}
+    try { db.prepare("ALTER TABLE key_reservoir ADD COLUMN plan TEXT NOT NULL DEFAULT ''").run(); } catch (e) {}
+    try { db.prepare("ALTER TABLE keys ADD COLUMN plan TEXT DEFAULT NULL").run(); } catch (e) {}
     try { db.prepare("DELETE FROM key_reservoir WHERE status = 'used'").run(); } catch (e) {}
     try {
       db.prepare(`

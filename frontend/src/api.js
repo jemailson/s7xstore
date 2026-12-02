@@ -103,16 +103,16 @@ const API = {
     return this.request('/keys/claim-from-stock', { method: 'POST', body });
   },
 
-  getReservoirStock(platform, durationDays) {
-    return this.request(`/keys/reservoir/stock?platform=${encodeURIComponent(platform)}&duration_days=${encodeURIComponent(durationDays)}`);
+  getReservoirStock(platform, durationDays, plan = '') {
+    return this.request(`/keys/reservoir/stock?platform=${encodeURIComponent(platform)}&duration_days=${encodeURIComponent(durationDays)}&plan=${encodeURIComponent(plan || '')}`);
   },
 
   deleteReservoirStockKey(id) {
     return this.request(`/keys/reservoir/stock/${id}`, { method: 'DELETE' });
   },
 
-  deleteBulkReservoirStock(platform, durationDays) {
-    return this.request(`/keys/reservoir/stock-bulk/all?platform=${encodeURIComponent(platform)}&duration_days=${encodeURIComponent(durationDays)}`, { method: 'DELETE' });
+  deleteBulkReservoirStock(platform, durationDays, plan = '') {
+    return this.request(`/keys/reservoir/stock-bulk/all?platform=${encodeURIComponent(platform)}&duration_days=${encodeURIComponent(durationDays)}&plan=${encodeURIComponent(plan || '')}`, { method: 'DELETE' });
   },
 
   listUsers(params = {}) {

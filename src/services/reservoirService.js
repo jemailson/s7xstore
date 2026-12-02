@@ -2,11 +2,12 @@ const db = require('../database/db');
 const { nowLocal, addDays } = require('../utils/helpers');
 const logService = require('./logService');
 
-async function addBulkKeys({ platform, durationDays, keyCodes, actor }) {
+async function addBulkKeys({ platform, durationDays, plan = '', keyCodes, actor }) {
   if (!platform || !platform.trim()) {
     throw new Error('Plataforma/Dispositivo é obrigatório.');
   }
   const cleanPlatform = platform.trim().toLowerCase();
+  const cleanPlan = String(plan || '').trim().toLowerCase();
 
   const dur = parseFloat(durationDays);
   if (!dur || isNaN(dur) || dur <= 0) {
@@ -36,20 +37,25 @@ async function addBulkKeys({ platform, durationDays, keyCodes, actor }) {
 
     try {
       const existing = await db.queryOne(
-        "SELECT id, status, platform, duration_days FROM key_reservoir WHERE key_code = ?",
+        "SELECT id, status, platform, duration_days, COALESCE(plan, '') as plan FROM key_reservoir WHERE key_code = ?",
         [code]
       );
 
       if (existing) {
+        const existingPlan = String(existing.plan || '').trim().toLowerCase();
         if (existing.status === 'available') {
-          if (String(existing.platform).toLowerCase() === cleanPlatform && Math.abs(parseFloat(existing.duration_days) - dur) < 0.001) {
+          if (
+            String(existing.platform).toLowerCase() === cleanPlatform &&
+            Math.abs(parseFloat(existing.duration_days) - dur) < 0.001 &&
+            existingPlan === cleanPlan
+          ) {
             dupCount++;
             duplicateList.push(code);
             continue;
           } else {
             await db.run(
-              "UPDATE key_reservoir SET platform = ?, duration_days = ?, created_at = ? WHERE id = ?",
-              [cleanPlatform, dur, nowLocal(), existing.id]
+              "UPDATE key_reservoir SET platform = ?, duration_days = ?, plan = ?, created_at = ? WHERE id = ?",
+              [cleanPlatform, dur, cleanPlan, nowLocal(), existing.id]
             );
             successCount++;
             insertedList.push(code);
@@ -57,8 +63,8 @@ async function addBulkKeys({ platform, durationDays, keyCodes, actor }) {
           }
         } else {
           await db.run(
-            "UPDATE key_reservoir SET platform = ?, duration_days = ?, status = 'available', used_by = NULL, used_at = NULL, created_at = ? WHERE id = ?",
-            [cleanPlatform, dur, nowLocal(), existing.id]
+            "UPDATE key_reservoir SET platform = ?, duration_days = ?, plan = ?, status = 'available', used_by = NULL, used_at = NULL, created_at = ? WHERE id = ?",
+            [cleanPlatform, dur, cleanPlan, nowLocal(), existing.id]
           );
           successCount++;
           insertedList.push(code);
@@ -67,9 +73,9 @@ async function addBulkKeys({ platform, durationDays, keyCodes, actor }) {
       }
 
       await db.run(`
-        INSERT INTO key_reservoir (key_code, platform, duration_days, status, created_at)
-        VALUES (?, ?, ?, 'available', ?)
-      `, [code, cleanPlatform, dur, nowLocal()]);
+        INSERT INTO key_reservoir (key_code, platform, duration_days, plan, status, created_at)
+        VALUES (?, ?, ?, ?, 'available', ?)
+      `, [code, cleanPlatform, dur, cleanPlan, nowLocal()]);
 
       successCount++;
       insertedList.push(code);
@@ -77,9 +83,9 @@ async function addBulkKeys({ platform, durationDays, keyCodes, actor }) {
       try {
         await db.run(`
           UPDATE key_reservoir 
-          SET platform = ?, duration_days = ?, status = 'available', used_by = NULL, used_at = NULL, created_at = ?
+          SET platform = ?, duration_days = ?, plan = ?, status = 'available', used_by = NULL, used_at = NULL, created_at = ?
           WHERE key_code = ?
-        `, [cleanPlatform, dur, nowLocal(), code]);
+        `, [cleanPlatform, dur, cleanPlan, nowLocal(), code]);
         successCount++;
         insertedList.push(code);
       } catch (updateErr) {
@@ -96,6 +102,7 @@ async function addBulkKeys({ platform, durationDays, keyCodes, actor }) {
     details: {
       platform: cleanPlatform,
       duration_days: dur,
+      plan: cleanPlan || null,
       inserted: successCount,
       duplicates: dupCount
     }
@@ -121,20 +128,22 @@ async function getReservoirStats() {
       slug: p.slug,
       emoji: p.emoji || 'mobile',
       durations: { 1: 0, 7: 0, 30: 0 },
+      plan_durations: {},
       configured_durations: parsedDurs || []
     };
   }
 
   const rows = await db.query(`
-    SELECT platform, duration_days, COUNT(*) as count 
+    SELECT platform, duration_days, COALESCE(plan, '') as plan, COUNT(*) as count 
     FROM key_reservoir 
     WHERE status = 'available' 
-    GROUP BY platform, duration_days
+    GROUP BY platform, duration_days, COALESCE(plan, '')
   `);
 
   for (const r of rows) {
     const plat = String(r.platform || '').toLowerCase();
     const dur = parseFloat(r.duration_days);
+    const planKey = String(r.plan || '').trim().toLowerCase();
     const cnt = parseInt(r.count || r.COUNT || 0, 10);
     
     if (!stats[plat]) {
@@ -153,10 +162,13 @@ async function getReservoirStats() {
         slug: plat,
         emoji: 'mobile',
         durations: { 1: 0, 7: 0, 30: 0 },
+        plan_durations: {},
         configured_durations: []
       };
     }
-    stats[plat].durations[dur] = cnt;
+    stats[plat].durations[dur] = (stats[plat].durations[dur] || 0) + cnt;
+    const compositeKey = `${dur}__${planKey}`;
+    stats[plat].plan_durations[compositeKey] = (stats[plat].plan_durations[compositeKey] || 0) + cnt;
   }
 
   return { stats, platforms };
@@ -244,17 +256,18 @@ async function listAvailableProducts(user = null) {
   }
 
   const stockRows = await db.query(`
-    SELECT platform, duration_days, COUNT(*) as count
+    SELECT platform, duration_days, COALESCE(plan, '') as plan, COUNT(*) as count
     FROM key_reservoir
     WHERE status = 'available'
-    GROUP BY platform, duration_days
+    GROUP BY platform, duration_days, COALESCE(plan, '')
   `);
 
   const stockMap = {};
   for (const r of stockRows) {
     const normalizedDur = parseFloat(r.duration_days);
-    const key = `${String(r.platform).toLowerCase()}__${normalizedDur}`;
-    stockMap[key] = parseInt(r.count || 0, 10);
+    const planKey = String(r.plan || '').trim().toLowerCase();
+    const key = `${String(r.platform).toLowerCase()}__${normalizedDur}__${planKey}`;
+    stockMap[key] = (stockMap[key] || 0) + parseInt(r.count || 0, 10);
   }
 
   const defaultDurations = [
@@ -278,10 +291,11 @@ async function listAvailableProducts(user = null) {
 
     for (const d of platDurations) {
       const durDays = parseFloat(d.days);
+      const planKey = String(d.plan || '').trim().toLowerCase();
       let count = 0;
       for (const [key, cnt] of Object.entries(stockMap)) {
-        const [plat, durStr] = key.split('__');
-        if (plat === p.slug && Math.abs(parseFloat(durStr) - durDays) < 0.001) {
+        const [plat, durStr, pStr] = key.split('__');
+        if (plat === p.slug && Math.abs(parseFloat(durStr) - durDays) < 0.001 && (pStr || '') === planKey) {
           count += cnt;
         }
       }
@@ -291,6 +305,8 @@ async function listAvailableProducts(user = null) {
         platform_name: p.name,
         duration_days: durDays,
         duration_label: d.label || (durDays < 1 ? `${Math.round(durDays * 24)} hora(s)` : `${durDays} dia(s)`),
+        plan: planKey,
+        plan_label: d.plan_label || (planKey ? planKey.toUpperCase() : ''),
         credits: d.credits !== undefined ? parseFloat(d.credits) : 1.0,
         count
       });
@@ -300,8 +316,9 @@ async function listAvailableProducts(user = null) {
   return result;
 }
 
-async function claimKeyForUser({ platform, durationDays, userId, actor, ipAddress, quantity = 1 }) {
+async function claimKeyForUser({ platform, durationDays, plan = '', userId, actor, ipAddress, quantity = 1 }) {
   const cleanPlatform = String(platform || '').trim().toLowerCase();
+  const cleanPlan = String(plan || '').trim().toLowerCase();
   const dur = parseFloat(durationDays);
   const qty = parseInt(quantity, 10) || 1;
   if (!cleanPlatform) throw new Error('Produto não informado.');
@@ -313,12 +330,24 @@ async function claimKeyForUser({ platform, durationDays, userId, actor, ipAddres
     [cleanPlatform, cleanPlatform]
   );
 
+  let effectivePlan = cleanPlan;
   let creditCost = null;
   if (platformRow && platformRow.durations) {
     try {
       const parsed = typeof platformRow.durations === 'string' ? JSON.parse(platformRow.durations) : platformRow.durations;
       if (Array.isArray(parsed)) {
-        const match = parsed.find(d => Math.abs(parseFloat(d.days) - dur) < 0.001);
+        // If product configures plans and caller didn't specify one, default to first matching plan
+        if (!effectivePlan) {
+          const firstWithPlan = parsed.find(d => Math.abs(parseFloat(d.days) - dur) < 0.001 && d.plan);
+          if (firstWithPlan) {
+            effectivePlan = String(firstWithPlan.plan).trim().toLowerCase();
+          }
+        }
+        const exactMatch = parsed.find(d =>
+          Math.abs(parseFloat(d.days) - dur) < 0.001 &&
+          String(d.plan || '').trim().toLowerCase() === effectivePlan
+        );
+        const match = exactMatch || parsed.find(d => Math.abs(parseFloat(d.days) - dur) < 0.001);
         if (match && match.credits !== undefined) {
           creditCost = parseFloat(match.credits);
         }
@@ -362,15 +391,23 @@ async function claimKeyForUser({ platform, durationDays, userId, actor, ipAddres
       throw new Error(`Créditos insuficientes. Necessário: ${totalCost} crédito(s).`);
     }
 
-    const keyRows = await tx.query(`
-      SELECT * FROM key_reservoir
-      WHERE platform = ? AND ABS(duration_days - ?) < 0.001 AND status = 'available'
-      ORDER BY id ASC
-      LIMIT ?
-    `, [cleanPlatform, dur, qty]);
+    const keyRows = effectivePlan
+      ? await tx.query(`
+          SELECT * FROM key_reservoir
+          WHERE platform = ? AND ABS(duration_days - ?) < 0.001 AND LOWER(COALESCE(plan, '')) = ? AND status = 'available'
+          ORDER BY id ASC
+          LIMIT ?
+        `, [cleanPlatform, dur, effectivePlan, qty])
+      : await tx.query(`
+          SELECT * FROM key_reservoir
+          WHERE platform = ? AND ABS(duration_days - ?) < 0.001 AND COALESCE(plan, '') = '' AND status = 'available'
+          ORDER BY id ASC
+          LIMIT ?
+        `, [cleanPlatform, dur, qty]);
 
     if (keyRows.length < qty) {
-      throw new Error(`Estoque insuficiente. Há apenas ${keyRows.length} key(s) disponível(is) para o produto "${cleanPlatform}" com esta duração.`);
+      const planText = effectivePlan ? ` (plano ${effectivePlan.toUpperCase()})` : '';
+      throw new Error(`Estoque insuficiente. Há apenas ${keyRows.length} key(s) disponível(is) para o produto "${cleanPlatform}"${planText} com esta duração.`);
     }
 
     const now = nowLocal();
@@ -388,19 +425,20 @@ async function claimKeyForUser({ platform, durationDays, userId, actor, ipAddres
       const expiresAt = addDays(now, dur);
       const existingKey = await tx.queryOne('SELECT id FROM keys WHERE key_code = ?', [keyRow.key_code]);
       let keyId = existingKey ? existingKey.id : null;
+      const savedPlan = effectivePlan || null;
 
       if (!existingKey) {
         const insertRes = await tx.run(`
-          INSERT INTO keys (key_code, user_id, status, duration_days, activated_at, expires_at, created_at, updated_at)
-          VALUES (?, ?, 'active', ?, ?, ?, ?, ?)
-        `, [keyRow.key_code, userId, dur, now, expiresAt, now, now]);
+          INSERT INTO keys (key_code, user_id, status, duration_days, plan, activated_at, expires_at, created_at, updated_at)
+          VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)
+        `, [keyRow.key_code, userId, dur, savedPlan, now, expiresAt, now, now]);
         keyId = insertRes.lastInsertRowid;
       } else {
         await tx.run(`
           UPDATE keys 
-          SET user_id = ?, status = 'active', duration_days = ?, activated_at = ?, expires_at = ?, updated_at = ? 
+          SET user_id = ?, status = 'active', duration_days = ?, plan = ?, activated_at = ?, expires_at = ?, updated_at = ? 
           WHERE id = ?
-        `, [userId, dur, now, expiresAt, now, existingKey.id]);
+        `, [userId, dur, savedPlan, now, expiresAt, now, existingKey.id]);
       }
 
       await logService.createLog({
@@ -411,6 +449,7 @@ async function claimKeyForUser({ platform, durationDays, userId, actor, ipAddres
         details: {
           platform: cleanPlatform,
           duration_days: dur,
+          plan: savedPlan,
           credit_cost: creditCost,
           target_user: userRow.username
         },
@@ -425,11 +464,12 @@ async function claimKeyForUser({ platform, durationDays, userId, actor, ipAddres
   });
 }
 
-async function listStock(platform, duration_days) {
+async function listStock(platform, duration_days, plan = '') {
   const dur = parseFloat(duration_days);
+  const cleanPlan = String(plan || '').trim().toLowerCase();
   return await db.query(
-    "SELECT id, key_code, created_at FROM key_reservoir WHERE platform = ? AND ABS(duration_days - ?) < 0.001 AND status = 'available' ORDER BY created_at DESC",
-    [platform, dur]
+    "SELECT id, key_code, plan, created_at FROM key_reservoir WHERE platform = ? AND ABS(duration_days - ?) < 0.001 AND LOWER(COALESCE(plan, '')) = ? AND status = 'available' ORDER BY created_at DESC",
+    [platform, dur, cleanPlan]
   );
 }
 
@@ -453,11 +493,12 @@ async function deleteStockKey(id, actor) {
   return true;
 }
 
-async function deleteBulkStockKeys(platform, duration_days, actor) {
+async function deleteBulkStockKeys(platform, duration_days, actor, plan = '') {
   const dur = parseFloat(duration_days);
+  const cleanPlan = String(plan || '').trim().toLowerCase();
   const result = await db.run(
-    "DELETE FROM key_reservoir WHERE platform = ? AND ABS(duration_days - ?) < 0.001 AND status = 'available'",
-    [platform, dur]
+    "DELETE FROM key_reservoir WHERE platform = ? AND ABS(duration_days - ?) < 0.001 AND LOWER(COALESCE(plan, '')) = ? AND status = 'available'",
+    [platform, dur, cleanPlan]
   );
 
   await logService.createLog({
@@ -466,7 +507,8 @@ async function deleteBulkStockKeys(platform, duration_days, actor) {
     action: 'reservoir_bulk_keys_deleted',
     details: {
       platform,
-      duration_days: dur
+      duration_days: dur,
+      plan: cleanPlan || null
     }
   });
 

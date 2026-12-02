@@ -47,6 +47,7 @@ export default function BulkKeysView() {
   const [customAmount, setCustomAmount] = useState('1')
   const [customUnit, setCustomUnit] = useState('hours')
   const [customCredits, setCustomCredits] = useState('1.0')
+  const [customPlan, setCustomPlan] = useState('')
 
   const [viewingStock, setViewingStock] = useState(null)
   const [stockKeys, setStockKeys] = useState([])
@@ -55,6 +56,7 @@ export default function BulkKeysView() {
   const [form, setForm] = useState({
     platform: '',
     duration_days: '30',
+    plan: '',
     keys: ''
   })
 
@@ -93,11 +95,17 @@ export default function BulkKeysView() {
           ? platObj.durations
           : [{ days: 1, label: '1 Dia' }, { days: 7, label: '7 Dias' }, { days: 30, label: '30 Dias' }]
         
-        const validDur = platDurs.some(d => String(d.days) === String(prev.duration_days))
+        const plans = Array.from(new Set(platDurs.map(d => d.plan || '').filter(Boolean)))
+        const nextPlan = plans.length > 0
+          ? (plans.includes(prev.plan) ? prev.plan : plans[0])
+          : ''
+        const filteredDurs = nextPlan ? platDurs.filter(d => (d.plan || '') === nextPlan) : platDurs
+        const validDur = filteredDurs.some(d => String(d.days) === String(prev.duration_days))
         return {
           ...prev,
           platform: currentSlug,
-          duration_days: validDur ? prev.duration_days : String(platDurs[0]?.days || 30)
+          plan: nextPlan,
+          duration_days: validDur ? prev.duration_days : String(filteredDurs[0]?.days || platDurs[0]?.days || 30)
         }
       })
     } catch (err) {
@@ -136,22 +144,24 @@ export default function BulkKeysView() {
       ? p.durations.map(d => ({
           days: parseFloat(d.days),
           label: d.label || (parseFloat(d.days) < 1 ? `${Math.round(parseFloat(d.days) * 24)} hora(s)` : `${d.days} dia(s)`),
+          plan: d.plan ? String(d.plan).trim().toLowerCase() : '',
+          plan_label: d.plan_label || '',
           credits: d.credits !== undefined ? parseFloat(d.credits) : 1.0
         }))
       : [
-          { days: 1, label: '1 dia', credits: 1.0 },
-          { days: 7, label: '7 dias', credits: 2.0 },
-          { days: 30, label: '30 dias', credits: 4.0 }
+          { days: 1, label: '1 dia', plan: '', plan_label: '', credits: 1.0 },
+          { days: 7, label: '7 dias', plan: '', plan_label: '', credits: 2.0 },
+          { days: 30, label: '30 dias', plan: '', plan_label: '', credits: 4.0 }
         ]
     setEditDurations(initialDurs)
   }
 
   function handleAddPreset(preset) {
-    if (editDurations.some(d => Math.abs(d.days - preset.days) < 0.001)) {
+    if (editDurations.some(d => Math.abs(d.days - preset.days) < 0.001 && !(d.plan || ''))) {
       toast(`A opção "${preset.label}" já está adicionada.`, 'warning')
       return
     }
-    const updated = [...editDurations, { ...preset }].sort((a, b) => a.days - b.days)
+    const updated = [...editDurations, { ...preset, plan: '', plan_label: '' }].sort((a, b) => a.days - b.days)
     setEditDurations(updated)
   }
 
@@ -163,8 +173,17 @@ export default function BulkKeysView() {
       return
     }
     const days = customUnit === 'hours' ? parseFloat((amount / 24).toFixed(4)) : parseFloat(amount)
-    if (editDurations.some(d => Math.abs(d.days - days) < 0.001)) {
-      toast('Essa opção de duração já está adicionada.', 'warning')
+    const rawPlanLabel = customPlan.trim()
+    const planSlug = rawPlanLabel
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s*\(.*?\)\s*/g, '')
+      .replace(/[^a-z0-9_]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_|_$/g, '')
+    if (editDurations.some(d => Math.abs(d.days - days) < 0.001 && (d.plan || '') === planSlug)) {
+      toast('Essa opção de duração e plano já está adicionada.', 'warning')
       return
     }
     const credits = parseFloat(customCredits) || 1.0
@@ -172,8 +191,10 @@ export default function BulkKeysView() {
       ? `${amount} ${amount === 1 ? 'hora' : 'horas'}`
       : `${amount} ${amount === 1 ? 'dia' : 'dias'}`
 
-    const updated = [...editDurations, { days, label, credits }].sort((a, b) => a.days - b.days)
+    const newItem = { days, label, credits, plan: planSlug, plan_label: rawPlanLabel }
+    const updated = [...editDurations, newItem].sort((a, b) => a.days - b.days)
     setEditDurations(updated)
+    setCustomPlan('')
   }
 
   function handleRemoveDuration(index) {
@@ -206,6 +227,7 @@ export default function BulkKeysView() {
         durations: editDurations.map(d => ({
           days: d.days,
           label: d.label,
+          ...(d.plan ? { plan: d.plan, plan_label: d.plan_label || d.plan } : {}),
           credits: parseFloat(d.credits) || 1.0
         }))
       })
@@ -258,16 +280,16 @@ export default function BulkKeysView() {
     }
   }
 
-  async function handleViewStock(platformSlug, durationDays, platformName, durationLabel) {
-    setViewingStock({ platformSlug, durationDays, platformName, durationLabel })
+  async function handleViewStock(platformSlug, durationDays, platformName, durationLabel, plan = '') {
+    setViewingStock({ platformSlug, durationDays, platformName, durationLabel, plan })
     setStockKeys([])
-    await loadStockKeys(platformSlug, durationDays)
+    await loadStockKeys(platformSlug, durationDays, plan)
   }
 
-  async function loadStockKeys(platform, duration_days) {
+  async function loadStockKeys(platform, duration_days, plan = '') {
     setLoadingStockKeys(true)
     try {
-      const res = await API.getReservoirStock(platform, duration_days)
+      const res = await API.getReservoirStock(platform, duration_days, plan)
       setStockKeys(res.keys || [])
     } catch (err) {
       toast(err.message, 'error')
@@ -276,10 +298,10 @@ export default function BulkKeysView() {
     }
   }
 
-  async function handleDeleteBulkStock(platformSlug, durationDays) {
-    if (!window.confirm(`Tem certeza que deseja apagar TODAS as keys deste produto (${durationDays} Dias)?`)) return
+  async function handleDeleteBulkStock(platformSlug, durationDays, plan = '') {
+    if (!window.confirm(`Tem certeza que deseja apagar TODAS as keys deste produto (${durationDays} Dias${plan ? ' - ' + plan.toUpperCase() : ''})?`)) return
     try {
-      await API.deleteBulkReservoirStock(platformSlug, durationDays)
+      await API.deleteBulkReservoirStock(platformSlug, durationDays, plan)
       toast('Todas as keys do produto foram removidas do estoque!')
       setViewingStock(null)
       loadStats()
@@ -304,6 +326,7 @@ export default function BulkKeysView() {
       const res = await API.addBulkKeys({
         platform: form.platform,
         duration_days: parseFloat(form.duration_days),
+        plan: form.plan || '',
         keys: form.keys
       })
       setLastResult(res)
@@ -326,13 +349,30 @@ export default function BulkKeysView() {
   const platformEntries = Object.entries(stats).filter(([key]) => key !== 'stats' && key !== 'platforms')
 
   const selectedPlatformObj = platforms.find(p => p.slug === form.platform)
-  const currentFormDurations = (selectedPlatformObj?.durations && selectedPlatformObj.durations.length > 0)
+  const rawPlatformDurations = (selectedPlatformObj?.durations && selectedPlatformObj.durations.length > 0)
     ? selectedPlatformObj.durations
     : [
         { days: 1, label: '1 Dia' },
         { days: 7, label: '7 Dias' },
         { days: 30, label: '30 Dias' }
       ]
+
+  const availableFormPlans = useMemo(() => {
+    const seen = new Set()
+    const plans = []
+    for (const d of rawPlatformDurations) {
+      if (!d.plan) continue
+      const pKey = String(d.plan).trim().toLowerCase()
+      if (seen.has(pKey)) continue
+      seen.add(pKey)
+      plans.push({ plan: pKey, label: d.plan_label || pKey })
+    }
+    return plans
+  }, [rawPlatformDurations])
+
+  const currentFormDurations = availableFormPlans.length > 0
+    ? rawPlatformDurations.filter(d => (d.plan || '').toLowerCase() === (form.plan || availableFormPlans[0].plan))
+    : rawPlatformDurations
 
   return (
     <>
@@ -392,15 +432,37 @@ export default function BulkKeysView() {
                       emoji: data?.emoji || '📱'
                     }
                     const platDurs = (p.durations && p.durations.length > 0)
-                      ? p.durations.map(d => ({ days: parseFloat(d.days), label: d.label || formatDuration(d.days) }))
-                      : [{ days: 1, label: '1 Dia' }, { days: 7, label: '7 Dias' }, { days: 30, label: '30 Dias' }]
+                      ? p.durations.map(d => ({
+                          days: parseFloat(d.days),
+                          label: d.label || formatDuration(d.days),
+                          plan: d.plan ? String(d.plan).trim().toLowerCase() : '',
+                          plan_label: d.plan_label || ''
+                        }))
+                      : [
+                          { days: 1, label: '1 Dia', plan: '', plan_label: '' },
+                          { days: 7, label: '7 Dias', plan: '', plan_label: '' },
+                          { days: 30, label: '30 Dias', plan: '', plan_label: '' }
+                        ]
 
                     const allDurs = [...platDurs]
-                    if (data?.durations) {
+                    if (data?.plan_durations) {
+                      for (const compKey of Object.keys(data.plan_durations)) {
+                        const [durStr, pStr = ''] = compKey.split('__')
+                        const dNum = parseFloat(durStr)
+                        if (!allDurs.some(item => Math.abs(item.days - dNum) < 0.001 && (item.plan || '') === pStr)) {
+                          allDurs.push({
+                            days: dNum,
+                            label: formatDuration(dNum),
+                            plan: pStr,
+                            plan_label: pStr ? pStr.toUpperCase() : ''
+                          })
+                        }
+                      }
+                    } else if (data?.durations) {
                       for (const durStr of Object.keys(data.durations)) {
                         const dNum = parseFloat(durStr)
                         if (!allDurs.some(item => Math.abs(item.days - dNum) < 0.001)) {
-                          allDurs.push({ days: dNum, label: formatDuration(dNum) })
+                          allDurs.push({ days: dNum, label: formatDuration(dNum), plan: '', plan_label: '' })
                         }
                       }
                     }
@@ -440,20 +502,32 @@ export default function BulkKeysView() {
                         <div className="card-body" style={{ padding: '12px 16px' }}>
                           {allDurs.map((row, idx) => {
                             let val = 0
-                            for (const [sDur, cnt] of Object.entries(data?.durations || {})) {
-                              if (Math.abs(parseFloat(sDur) - row.days) < 0.001) {
-                                val += parseInt(cnt || 0, 10)
+                            if (data?.plan_durations) {
+                              for (const [compKey, cnt] of Object.entries(data.plan_durations)) {
+                                const [sDur, pStr = ''] = compKey.split('__')
+                                if (Math.abs(parseFloat(sDur) - row.days) < 0.001 && pStr === (row.plan || '')) {
+                                  val += parseInt(cnt || 0, 10)
+                                }
+                              }
+                            } else {
+                              for (const [sDur, cnt] of Object.entries(data?.durations || {})) {
+                                if (Math.abs(parseFloat(sDur) - row.days) < 0.001) {
+                                  val += parseInt(cnt || 0, 10)
+                                }
                               }
                             }
+                            const displayLabel = row.plan_label
+                              ? `${row.label} — ${row.plan_label}`
+                              : (row.plan ? `${row.label} — ${row.plan.toUpperCase()}` : row.label)
                             return (
                               <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: idx < allDurs.length - 1 ? '1px solid var(--border)' : 'none' }}>
-                                <span>{row.label}</span>
+                                <span>{displayLabel}</span>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                   <span className={`badge ${val > 0 ? 'badge-active' : 'badge-paused'}`}>{val} keys</span>
                                   <button
                                     className="btn btn-secondary btn-sm"
                                     disabled={val === 0}
-                                    onClick={() => handleViewStock(platformSlug, row.days, p.name, row.label)}
+                                    onClick={() => handleViewStock(platformSlug, row.days, p.name, displayLabel, row.plan || '')}
                                     title="Ver e Gerenciar Keys no Estoque"
                                   >
                                     Ver Keys
@@ -491,10 +565,14 @@ export default function BulkKeysView() {
                         const platDurs = (platObj?.durations && platObj.durations.length > 0)
                           ? platObj.durations
                           : [{ days: 1, label: '1 Dia' }, { days: 7, label: '7 Dias' }, { days: 30, label: '30 Dias' }]
+                        const plans = Array.from(new Set(platDurs.map(d => d.plan || '').filter(Boolean)))
+                        const nextPlan = plans[0] || ''
+                        const filtered = nextPlan ? platDurs.filter(d => (d.plan || '') === nextPlan) : platDurs
                         return {
                           ...prev,
                           platform: nextPlat,
-                          duration_days: String(platDurs[0]?.days || 30)
+                          plan: nextPlan,
+                          duration_days: String(filtered[0]?.days || platDurs[0]?.days || 30)
                         }
                       })
                     }}
@@ -504,6 +582,30 @@ export default function BulkKeysView() {
                     ))}
                   </select>
                 </div>
+                {availableFormPlans.length > 0 && (
+                  <div className="input-group">
+                    <label>Plano ({selectedPlatformObj?.name || form.platform})</label>
+                    <select
+                      value={form.plan}
+                      onChange={e => {
+                        const nextPlan = e.target.value
+                        setForm(prev => {
+                          const filtered = rawPlatformDurations.filter(d => (d.plan || '') === nextPlan)
+                          const valid = filtered.some(d => String(d.days) === String(prev.duration_days))
+                          return {
+                            ...prev,
+                            plan: nextPlan,
+                            duration_days: valid ? prev.duration_days : String(filtered[0]?.days || prev.duration_days)
+                          }
+                        })
+                      }}
+                    >
+                      {availableFormPlans.map((pl, i) => (
+                        <option key={i} value={pl.plan}>{pl.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="input-group">
                   <label>Duração do Produto</label>
                   <select
@@ -633,7 +735,7 @@ export default function BulkKeysView() {
                   </span>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                     {DURATION_PRESETS.map((preset, idx) => {
-                      const isAdded = editDurations.some(d => Math.abs(d.days - preset.days) < 0.001)
+                      const isAdded = editDurations.some(d => Math.abs(d.days - preset.days) < 0.001 && !(d.plan || ''))
                       return (
                         <button
                           key={idx}
@@ -669,9 +771,14 @@ export default function BulkKeysView() {
                         borderRadius: '8px'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         {d.days < 1 ? <Clock size={14} style={{ color: '#a78bfa' }} /> : <Calendar size={14} style={{ color: '#38bdf8' }} />}
                         <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>{d.label}</span>
+                        {d.plan && (
+                          <span className="badge badge-awaiting" style={{ fontSize: '0.7rem' }}>
+                            {d.plan_label || d.plan}
+                          </span>
+                        )}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Créditos:</span>
@@ -741,6 +848,17 @@ export default function BulkKeysView() {
                         value={customCredits}
                         onChange={e => setCustomCredits(e.target.value)}
                         style={{ width: '55px', padding: '4px 6px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border)', borderRadius: '6px', color: '#fff' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Plano:</span>
+                      <input
+                        type="text"
+                        placeholder="Opcional (ex: Basic)"
+                        value={customPlan}
+                        onChange={e => setCustomPlan(e.target.value)}
+                        style={{ width: '130px', padding: '4px 6px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border)', borderRadius: '6px', color: '#fff', fontSize: '0.8rem' }}
                       />
                     </div>
 
@@ -847,7 +965,7 @@ export default function BulkKeysView() {
                   <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>Total: {stockKeys.length} key(s)</span>
                   <button
                     className="btn btn-danger btn-sm"
-                    onClick={() => handleDeleteBulkStock(viewingStock.platformSlug, viewingStock.durationDays)}
+                    onClick={() => handleDeleteBulkStock(viewingStock.platformSlug, viewingStock.durationDays, viewingStock.plan || '')}
                     title="Excluir todas as keys deste produto"
                   >
                     <Trash2 size={13} style={{ marginRight: 4 }} /> Apagar Todas

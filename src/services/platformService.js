@@ -12,6 +12,28 @@ function parseDurations(durations) {
   }
 }
 
+function sanitizeDurationsArray(durations) {
+  if (!Array.isArray(durations)) return [];
+  return durations.map(d => {
+    const days = parseFloat(d.days);
+    const credits = d.credits !== undefined ? parseFloat(d.credits) : 1.0;
+    let label = String(d.label || '').trim();
+    if (!label) {
+      label = days < 1
+        ? `${Math.round(days * 24)} ${Math.round(days * 24) === 1 ? 'hora' : 'horas'}`
+        : `${days} ${days === 1 ? 'dia' : 'dias'}`;
+    }
+    const cleanPlan = d.plan ? String(d.plan).trim().toLowerCase() : '';
+    const cleanPlanLabel = d.plan_label ? String(d.plan_label).trim() : '';
+    const entry = { days, label, credits };
+    if (cleanPlan) {
+      entry.plan = cleanPlan;
+      entry.plan_label = cleanPlanLabel || cleanPlan;
+    }
+    return entry;
+  }).filter(d => !isNaN(d.days) && d.days > 0);
+}
+
 async function listPlatforms() {
   const rows = await db.query("SELECT * FROM platforms WHERE status = 'active' ORDER BY id ASC");
   return rows.map(r => ({
@@ -51,11 +73,7 @@ async function createPlatform({ name, slug, emoji, durations, actor }) {
 
   let durationsJson = null;
   if (durations && Array.isArray(durations) && durations.length > 0) {
-    const cleanArray = durations.map(d => ({
-      days: parseFloat(d.days),
-      label: String(d.label || '').trim() || (parseFloat(d.days) < 1 ? `${Math.round(parseFloat(d.days) * 24)} hora(s)` : `${d.days} dia(s)`),
-      credits: d.credits !== undefined ? parseFloat(d.credits) : 1.0
-    })).filter(d => !isNaN(d.days) && d.days > 0);
+    const cleanArray = sanitizeDurationsArray(durations);
     durationsJson = cleanArray.length > 0 ? JSON.stringify(cleanArray) : null;
   }
 
@@ -110,23 +128,7 @@ async function updatePlatform({ id, name, durations, emoji, actor }) {
     if (durations === null) {
       durationsJson = null;
     } else {
-      const durArray = Array.isArray(durations) ? durations : [];
-      const cleanArray = durArray.map(d => {
-        const days = parseFloat(d.days);
-        const credits = d.credits !== undefined ? parseFloat(d.credits) : 1.0;
-        let label = String(d.label || '').trim();
-        if (!label) {
-          label = days < 1 
-            ? `${Math.round(days * 24)} ${Math.round(days * 24) === 1 ? 'hora' : 'horas'}` 
-            : `${days} ${days === 1 ? 'dia' : 'dias'}`;
-        }
-        return {
-          days,
-          label,
-          credits
-        };
-      }).filter(d => !isNaN(d.days) && d.days > 0);
-
+      const cleanArray = sanitizeDurationsArray(durations);
       durationsJson = cleanArray.length > 0 ? JSON.stringify(cleanArray) : null;
     }
   }
