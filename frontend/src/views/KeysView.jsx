@@ -376,8 +376,19 @@ export default function KeysView({ user, onUserUpdate }) {
                       </div>
                     </td>
                     <td>
-                      <div className="device-cell" title={key.device_info || key.device_id || ''}>
-                        {key.device_info || key.device_id || '—'}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        {(key.platform_name || key.platform) ? (
+                          <span className="badge badge-awaiting" style={{ alignSelf: 'flex-start', fontSize: '0.72rem' }}>
+                            {key.platform_name || key.platform.toUpperCase()}
+                          </span>
+                        ) : null}
+                        {(key.device_info || key.device_id) ? (
+                          <div className="device-cell" title={key.device_info || key.device_id || ''}>
+                            {key.device_info || key.device_id}
+                          </div>
+                        ) : !(key.platform_name || key.platform) ? (
+                          <span className="muted">—</span>
+                        ) : null}
                       </div>
                     </td>
                     <td className="mono">{key.activation_ip || '—'}</td>

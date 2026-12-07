@@ -203,16 +203,16 @@ async function claimKey({ platform, durationDays, discordId, discordTag }) {
 
     if (!existingKey) {
       const insertRes = await tx.run(`
-        INSERT INTO keys (key_code, user_id, status, duration_days, activated_at, expires_at, created_at, updated_at)
-        VALUES (?, ?, 'active', ?, ?, ?, ?, ?)
-      `, [keyRow.key_code, ownerId, dur, now, expiresAt, now, now]);
+        INSERT INTO keys (key_code, user_id, status, duration_days, platform, activated_at, expires_at, created_at, updated_at)
+        VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)
+      `, [keyRow.key_code, ownerId, dur, cleanPlatform, now, expiresAt, now, now]);
       keyId = insertRes.lastInsertRowid;
     } else {
       await tx.run(`
         UPDATE keys 
-        SET user_id = ?, status = 'active', duration_days = ?, activated_at = ?, expires_at = ?, updated_at = ? 
+        SET user_id = ?, status = 'active', duration_days = ?, platform = ?, activated_at = ?, expires_at = ?, updated_at = ? 
         WHERE id = ?
-      `, [ownerId, dur, now, expiresAt, now, existingKey.id]);
+      `, [ownerId, dur, cleanPlatform, now, expiresAt, now, existingKey.id]);
     }
 
     await tx.run(`
@@ -429,16 +429,16 @@ async function claimKeyForUser({ platform, durationDays, plan = '', userId, acto
 
       if (!existingKey) {
         const insertRes = await tx.run(`
-          INSERT INTO keys (key_code, user_id, status, duration_days, plan, activated_at, expires_at, created_at, updated_at)
-          VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)
-        `, [keyRow.key_code, userId, dur, savedPlan, now, expiresAt, now, now]);
+          INSERT INTO keys (key_code, user_id, status, duration_days, platform, plan, activated_at, expires_at, created_at, updated_at)
+          VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)
+        `, [keyRow.key_code, userId, dur, cleanPlatform, savedPlan, now, expiresAt, now, now]);
         keyId = insertRes.lastInsertRowid;
       } else {
         await tx.run(`
           UPDATE keys 
-          SET user_id = ?, status = 'active', duration_days = ?, plan = ?, activated_at = ?, expires_at = ?, updated_at = ? 
+          SET user_id = ?, status = 'active', duration_days = ?, platform = ?, plan = ?, activated_at = ?, expires_at = ?, updated_at = ? 
           WHERE id = ?
-        `, [userId, dur, savedPlan, now, expiresAt, now, existingKey.id]);
+        `, [userId, dur, cleanPlatform, savedPlan, now, expiresAt, now, existingKey.id]);
       }
 
       await logService.createLog({

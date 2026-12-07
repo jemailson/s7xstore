@@ -572,6 +572,7 @@ export default function ProfilesView({ user }) {
                   </span>
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                  <span>Produto: <strong>{k.platform_name || (k.platform ? k.platform.toUpperCase() : '—')}</strong></span>
                   <span>Duração: <strong>{k.duration_days < 1 ? `${Math.round(k.duration_days * 24)}h` : `${Math.round(k.duration_days)}d`}</strong>{k.plan ? ` (${k.plan})` : ''}</span>
                   <span>Disp.: <strong>{k.device_info || k.device_id || '—'}</strong></span>
                   <span>IP: <strong className="mono">{k.activation_ip || '—'}</strong></span>

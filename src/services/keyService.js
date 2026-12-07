@@ -159,9 +159,10 @@ async function createKeys({ userId, quantity = 1, durationDays = 30, prefix = 'S
 
 async function listKeys({ actor, search = '', status = '', userId = null, limit = 50, offset = 0 } = {}) {
   let sql = `
-    SELECT k.*, u.username as owner_username, u.role as owner_role
+    SELECT k.*, u.username as owner_username, u.role as owner_role, p.name as platform_name
     FROM keys k
     JOIN users u ON u.id = k.user_id
+    LEFT JOIN platforms p ON LOWER(p.slug) = LOWER(k.platform)
     WHERE 1=1
   `;
   const params = [];
@@ -205,9 +206,11 @@ async function listKeys({ actor, search = '', status = '', userId = null, limit 
       CAST(k.duration_days AS TEXT) LIKE ? OR
       COALESCE(k.device_id, '') LIKE ? OR
       COALESCE(k.activation_ip, '') LIKE ? OR
+      COALESCE(k.platform, '') LIKE ? OR
+      COALESCE(p.name, '') LIKE ? OR
       u.username LIKE ?
     )`;
-    params.push(term, term, term, term, term, term, term, term, term);
+    params.push(term, term, term, term, term, term, term, term, term, term, term);
   }
 
   sql += ' ORDER BY k.id DESC LIMIT ? OFFSET ?';
@@ -232,6 +235,7 @@ async function countKeys({ actor, search = '', status = '', userId = null } = {}
     SELECT COUNT(*) as total
     FROM keys k
     JOIN users u ON u.id = k.user_id
+    LEFT JOIN platforms p ON LOWER(p.slug) = LOWER(k.platform)
     WHERE 1=1
   `;
   const params = [];
@@ -275,9 +279,11 @@ async function countKeys({ actor, search = '', status = '', userId = null } = {}
       CAST(k.duration_days AS VARCHAR) LIKE ? OR
       COALESCE(k.device_id, '') LIKE ? OR
       COALESCE(k.activation_ip, '') LIKE ? OR
+      COALESCE(k.platform, '') LIKE ? OR
+      COALESCE(p.name, '') LIKE ? OR
       u.username LIKE ?
     )`;
-    params.push(term, term, term, term, term, term, term, term, term);
+    params.push(term, term, term, term, term, term, term, term, term, term, term);
   }
 
   const row = await db.queryOne(sql, params);
