@@ -313,6 +313,26 @@ const API = {
 
   unblockIp(ip) {
     return this.request(`/security/block-ip/${encodeURIComponent(ip)}`, { method: 'DELETE' });
+  },
+
+  getActiveAnnouncements() {
+    return this.request('/announcements/active');
+  },
+
+  listAnnouncements() {
+    return this.request('/announcements');
+  },
+
+  createAnnouncement(body) {
+    return this.request('/announcements', { method: 'POST', body });
+  },
+
+  cancelAnnouncement(id) {
+    return this.request(`/announcements/${id}/cancel`, { method: 'POST' });
+  },
+
+  deleteAnnouncement(id) {
+    return this.request(`/announcements/${id}`, { method: 'DELETE' });
   }
 };
 

@@ -1,11 +1,12 @@
-import { useState, useEffect, useRef } from 'react'
-import { Menu, ShieldAlert } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { Menu, ShieldAlert, Megaphone, X } from 'lucide-react'
 import API from './api'
 import logo from './assets/logo.jpg'
 import { ToastProvider, useToast } from './components/Toast'
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext'
 import LanguageSelector from './components/LanguageSelector'
 import Sidebar from './components/Sidebar'
+import Modal from './components/Modal'
 import { initAntiTamper, setSecurityContext } from './utils/antiTamper'
 import LoginView from './views/LoginView'
 import DashboardView from './views/DashboardView'
@@ -22,6 +23,14 @@ import PublicDownloadView from './views/PublicDownloadView'
 import PublicFilesAdminView from './views/PublicFilesAdminView'
 import PublicFileDownloadView from './views/PublicFileDownloadView'
 import SecurityAlertsView from './views/SecurityAlertsView'
+import AnnouncementsView from './views/AnnouncementsView'
+
+const ANN_STYLES = {
+  info: { bg: 'linear-gradient(90deg, rgba(139, 92, 246, 0.22), rgba(79, 70, 229, 0.2))', border: 'rgba(139, 92, 246, 0.5)', text: '#ede9fe', icon: '#c4b5fd' },
+  success: { bg: 'linear-gradient(90deg, rgba(16, 185, 129, 0.2), rgba(5, 150, 105, 0.2))', border: 'rgba(16, 185, 129, 0.5)', text: '#d1fae5', icon: '#6ee7b7' },
+  warning: { bg: 'linear-gradient(90deg, rgba(234, 179, 8, 0.2), rgba(202, 138, 4, 0.2))', border: 'rgba(234, 179, 8, 0.5)', text: '#fef9c3', icon: '#fde047' },
+  danger: { bg: 'linear-gradient(90deg, rgba(239, 68, 68, 0.22), rgba(185, 28, 28, 0.24))', border: 'rgba(239, 68, 68, 0.55)', text: '#fee2e2', icon: '#fca5a5' }
+}
 
 function PanelView({ user, onLogout, onUserUpdate }) {
   const { t } = useLanguage()
@@ -31,9 +40,43 @@ function PanelView({ user, onLogout, onUserUpdate }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [unreadAlerts, setUnreadAlerts] = useState(0)
   const [latestAlert, setLatestAlert] = useState(null)
+  const [announcements, setAnnouncements] = useState([])
+  const [dismissedBannerIds, setDismissedBannerIds] = useState([])
+  const [popupAnnouncement, setPopupAnnouncement] = useState(null)
   const seenAlertIdsRef = useRef(new Set())
 
   const canMonitorSecurity = user?.role === 'owner' || user?.role === 'admin'
+
+  const loadActiveAnnouncements = useCallback(async () => {
+    try {
+      const res = await API.getActiveAnnouncements()
+      const list = res.announcements || []
+      setAnnouncements(list)
+
+      const modalCandidate = list.find(a =>
+        (a.display_mode === 'modal' || a.display_mode === 'both') &&
+        !localStorage.getItem(`s7x_seen_ann_${user?.id}_${a.id}`)
+      )
+      if (modalCandidate) {
+        setPopupAnnouncement(modalCandidate)
+      } else {
+        setPopupAnnouncement(prev => (prev && list.some(a => a.id === prev.id) ? prev : null))
+      }
+    } catch (_) {}
+  }, [user?.id])
+
+  useEffect(() => {
+    loadActiveAnnouncements()
+    const timer = setInterval(loadActiveAnnouncements, 20000)
+    return () => clearInterval(timer)
+  }, [loadActiveAnnouncements])
+
+  function closePopupAnnouncement() {
+    if (popupAnnouncement) {
+      localStorage.setItem(`s7x_seen_ann_${user?.id}_${popupAnnouncement.id}`, '1')
+    }
+    setPopupAnnouncement(null)
+  }
 
   useEffect(() => {
     if (!canMonitorSecurity) return
@@ -77,7 +120,7 @@ function PanelView({ user, onLogout, onUserUpdate }) {
       setPage(p)
       return
     }
-    if ((p === 'profiles' || p === 'logs' || p === 'security') && role !== 'owner' && role !== 'admin') {
+    if ((p === 'profiles' || p === 'logs' || p === 'security' || p === 'announcements') && role !== 'owner' && role !== 'admin') {
       p = 'dashboard'
     }
     if ((p === 'permissions' || p === 'bulk_keys') && role !== 'owner') {
@@ -113,6 +156,8 @@ function PanelView({ user, onLogout, onUserUpdate }) {
         return <LogsView user={user} />
       case 'security':
         return <SecurityAlertsView user={user} onAlertsChange={setUnreadAlerts} />
+      case 'announcements':
+        return <AnnouncementsView onAnnouncementsUpdated={loadActiveAnnouncements} />
       case 'credits':
         return <CreditsView />
       default:
@@ -182,6 +227,48 @@ function PanelView({ user, onLogout, onUserUpdate }) {
             </button>
           </div>
         )}
+        {announcements
+          .filter(a => (a.display_mode === 'banner' || a.display_mode === 'both') && !dismissedBannerIds.includes(a.id))
+          .map(ann => {
+            const st = ANN_STYLES[ann.style] || ANN_STYLES.info
+            return (
+              <div
+                key={ann.id}
+                style={{
+                  background: st.bg,
+                  borderBottom: `1px solid ${st.border}`,
+                  padding: '10px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', color: st.text, fontSize: '0.88rem' }}>
+                  <Megaphone size={18} style={{ color: st.icon, flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <div style={{ fontWeight: 700 }}>
+                      {ann.title}
+                      {ann.expires_at ? (
+                        <span style={{ fontWeight: 400, opacity: 0.8, fontSize: '0.76rem', marginLeft: 8 }}>
+                          (No ar até {ann.expires_at})
+                        </span>
+                      ) : null}
+                    </div>
+                    <div style={{ whiteSpace: 'pre-wrap', opacity: 0.95 }}>{ann.message}</div>
+                  </div>
+                </div>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setDismissedBannerIds(prev => [...prev, ann.id])}
+                  title="Fechar aviso"
+                  style={{ color: st.text, padding: '4px 6px', flexShrink: 0 }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )
+          })}
         {page === 'profile_edit' ? (
           <ProfileEditView
             user={user}
@@ -192,6 +279,25 @@ function PanelView({ user, onLogout, onUserUpdate }) {
           renderPage()
         )}
       </main>
+      {popupAnnouncement && (
+        <Modal
+          title={`📢 ${popupAnnouncement.title}`}
+          onClose={closePopupAnnouncement}
+          footer={
+            <button className="btn btn-primary" onClick={closePopupAnnouncement}>
+              Entendido
+            </button>
+          }
+        >
+          <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.95rem', lineHeight: 1.55, color: 'var(--text)' }}>
+            {popupAnnouncement.message}
+          </div>
+          <div style={{ marginTop: 14, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            Enviado por <strong>{popupAnnouncement.created_by_name || 'Administração'}</strong>
+            {popupAnnouncement.expires_at ? ` · Válido até ${popupAnnouncement.expires_at}` : ''}
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

@@ -24,6 +24,7 @@ const downloadsRoutes = require('./src/routes/downloads');
 const publicFilesRoutes = require('./src/routes/publicFiles');
 const geoRoutes = require('./src/routes/geo');
 const securityRoutes = require('./src/routes/security');
+const announcementsRoutes = require('./src/routes/announcements');
 
 async function ensureOwner() {
   const targetUsername = String(process.env.OWNER_USERNAME || config.owner?.username || 'owner').trim();
@@ -131,6 +132,7 @@ connectAndInit().then(async () => {
   app.use('/api/public-files', publicFilesRoutes);
   app.use('/api/geo', geoRoutes);
   app.use('/api/security', securityRoutes);
+  app.use('/api/announcements', announcementsRoutes);
 
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', service: 'S7X Store' });

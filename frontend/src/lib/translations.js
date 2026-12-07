@@ -16,6 +16,7 @@ export const translations = {
     nav_bulk_keys: 'Adicionar Keys',
     nav_logs: 'Log de Entradas',
     nav_security: 'Segurança',
+    nav_announcements: 'Avisos em Massa',
     nav_credits: 'Créditos',
 
     role_owner: 'Owner',
@@ -108,6 +109,7 @@ export const translations = {
     nav_bulk_keys: 'Add Keys',
     nav_logs: 'Access Logs',
     nav_security: 'Security',
+    nav_announcements: 'Broadcasts',
     nav_credits: 'Credits',
 
     role_owner: 'Owner',
@@ -200,6 +202,7 @@ export const translations = {
     nav_bulk_keys: 'Agregar Keys',
     nav_logs: 'Registro de Accesos',
     nav_security: 'Seguridad',
+    nav_announcements: 'Avisos Masivos',
     nav_credits: 'Créditos',
 
     role_owner: 'Propietario',

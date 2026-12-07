@@ -1,4 +1,4 @@
-import { LayoutDashboard, Key, Users, ScrollText, Award, LogOut, ShieldCheck, ShieldAlert, PlusSquare, X, Wallet, Download, LifeBuoy, Settings, CloudUpload } from 'lucide-react'
+import { LayoutDashboard, Key, Users, ScrollText, Award, LogOut, ShieldCheck, ShieldAlert, Megaphone, PlusSquare, X, Wallet, Download, LifeBuoy, Settings, CloudUpload } from 'lucide-react'
 import logo from '../assets/logo.jpg'
 import { useLanguage } from '../contexts/LanguageContext'
 
@@ -14,6 +14,7 @@ const ICONS = {
   bulk_keys: PlusSquare,
   logs: ScrollText,
   security: ShieldAlert,
+  announcements: Megaphone,
   credits: Award
 }
 
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
   { id: 'permissions', labelKey: 'nav_permissions' },
   { id: 'bulk_keys', labelKey: 'nav_bulk_keys' },
   { id: 'logs', labelKey: 'nav_logs' },
+  { id: 'announcements', labelKey: 'nav_announcements' },
   { id: 'security', labelKey: 'nav_security' },
   { id: 'credits', labelKey: 'nav_credits' }
 ]
@@ -37,7 +39,7 @@ function canSee(page, role) {
   if (role === 'download_admin') {
     return page === 'download' || page === 'public_files'
   }
-  if (page === 'profiles' || page === 'logs' || page === 'security') return role === 'owner' || role === 'admin'
+  if (page === 'profiles' || page === 'logs' || page === 'security' || page === 'announcements') return role === 'owner' || role === 'admin'
   if (page === 'permissions' || page === 'bulk_keys') return role === 'owner'
   if (page === 'public_files') return role === 'owner' || role === 'admin'
   if (page === 'keys') return role === 'reseller' || role === 'admin' || role === 'owner'

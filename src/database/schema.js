@@ -251,6 +251,24 @@ async function initSchema(db, isPg = false) {
           created_at VARCHAR(50) NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
         );
       `);
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS announcements (
+          id SERIAL PRIMARY KEY,
+          title VARCHAR(255) NOT NULL,
+          message TEXT NOT NULL,
+          target_audience VARCHAR(50) NOT NULL DEFAULT 'all',
+          target_user_ids TEXT DEFAULT NULL,
+          style VARCHAR(30) NOT NULL DEFAULT 'info',
+          display_mode VARCHAR(20) NOT NULL DEFAULT 'both',
+          duration_minutes INTEGER DEFAULT NULL,
+          expires_at VARCHAR(50) DEFAULT NULL,
+          active BOOLEAN NOT NULL DEFAULT true,
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_by_name VARCHAR(255),
+          created_at VARCHAR(50) NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+        );
+      `);
+      await db.query('CREATE INDEX IF NOT EXISTS idx_announcements_active_exp ON announcements(active, expires_at);');
     } catch (e) {}
     try {
       await db.query(`
@@ -501,6 +519,24 @@ async function initSchema(db, isPg = false) {
           created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
         )
       `).run();
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS announcements (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          message TEXT NOT NULL,
+          target_audience TEXT NOT NULL DEFAULT 'all',
+          target_user_ids TEXT DEFAULT NULL,
+          style TEXT NOT NULL DEFAULT 'info',
+          display_mode TEXT NOT NULL DEFAULT 'both',
+          duration_minutes INTEGER DEFAULT NULL,
+          expires_at TEXT DEFAULT NULL,
+          active INTEGER NOT NULL DEFAULT 1,
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_by_name TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        )
+      `).run();
+      try { db.prepare('CREATE INDEX IF NOT EXISTS idx_announcements_active_exp ON announcements(active, expires_at)').run(); } catch (e2) {}
     } catch (e) {}
     try {
       db.prepare(`
