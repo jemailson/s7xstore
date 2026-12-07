@@ -78,6 +78,11 @@ router.post('/report-tamper', tamperReportLimiter, async (req, res) => {
     const cleanReason = String(reason || 'reverse_engineering').slice(0, 80);
     const cleanDetails = String(details || 'Tentativa de inspeção / engenharia reversa / adulteração no navegador').slice(0, 500);
 
+    // Ignora payload legado de abas em cache antigo com falso positivo de largura de janela
+    if (cleanDetails.includes('Possível DevTools aberto')) {
+      return res.json({ ok: true, ignored: true });
+    }
+
     await securityService.createAlert({
       severity: 'high',
       category: cleanReason,
