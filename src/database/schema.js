@@ -261,6 +261,7 @@ async function initSchema(db, isPg = false) {
           target_user_ids TEXT DEFAULT NULL,
           style VARCHAR(30) NOT NULL DEFAULT 'info',
           display_mode VARCHAR(20) NOT NULL DEFAULT 'both',
+          allow_replies BOOLEAN NOT NULL DEFAULT false,
           duration_minutes INTEGER DEFAULT NULL,
           expires_at VARCHAR(50) DEFAULT NULL,
           active BOOLEAN NOT NULL DEFAULT true,
@@ -269,7 +270,20 @@ async function initSchema(db, isPg = false) {
           created_at VARCHAR(50) NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
         );
       `);
+      await db.query("ALTER TABLE announcements ADD COLUMN IF NOT EXISTS allow_replies BOOLEAN NOT NULL DEFAULT false;");
       await db.query('CREATE INDEX IF NOT EXISTS idx_announcements_active_exp ON announcements(active, expires_at);');
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS announcement_replies (
+          id SERIAL PRIMARY KEY,
+          announcement_id INTEGER NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+          user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          username VARCHAR(255) NOT NULL,
+          user_role VARCHAR(50),
+          reply_text TEXT NOT NULL,
+          created_at VARCHAR(50) NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+        );
+      `);
+      await db.query('CREATE INDEX IF NOT EXISTS idx_ann_replies_ann_id ON announcement_replies(announcement_id, id DESC);');
     } catch (e) {}
     try {
       await db.query(`
@@ -529,6 +543,7 @@ async function initSchema(db, isPg = false) {
           target_user_ids TEXT DEFAULT NULL,
           style TEXT NOT NULL DEFAULT 'info',
           display_mode TEXT NOT NULL DEFAULT 'both',
+          allow_replies INTEGER NOT NULL DEFAULT 0,
           duration_minutes INTEGER DEFAULT NULL,
           expires_at TEXT DEFAULT NULL,
           active INTEGER NOT NULL DEFAULT 1,
@@ -537,7 +552,20 @@ async function initSchema(db, isPg = false) {
           created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
         )
       `).run();
+      try { db.prepare("ALTER TABLE announcements ADD COLUMN allow_replies INTEGER NOT NULL DEFAULT 0").run(); } catch (e2) {}
       try { db.prepare('CREATE INDEX IF NOT EXISTS idx_announcements_active_exp ON announcements(active, expires_at)').run(); } catch (e2) {}
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS announcement_replies (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          announcement_id INTEGER NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+          user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          username TEXT NOT NULL,
+          user_role TEXT,
+          reply_text TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        )
+      `).run();
+      try { db.prepare('CREATE INDEX IF NOT EXISTS idx_ann_replies_ann_id ON announcement_replies(announcement_id, id DESC)').run(); } catch (e2) {}
     } catch (e) {}
     try {
       db.prepare(`

@@ -18,6 +18,7 @@ async function createAnnouncement({
   targetUserIds = [],
   style = 'info',
   displayMode = 'both',
+  allowReplies = false,
   durationMinutes = null,
   actor
 }) {
@@ -29,6 +30,7 @@ async function createAnnouncement({
   const audience = VALID_AUDIENCES.has(targetAudience) ? targetAudience : 'all';
   const cleanStyle = VALID_STYLES.has(style) ? style : 'info';
   const cleanMode = VALID_MODES.has(displayMode) ? displayMode : 'both';
+  const allowRepliesVal = db.isPg ? Boolean(allowReplies) : (allowReplies ? 1 : 0);
 
   let cleanIds = null;
   if (audience === 'selected') {
@@ -46,7 +48,7 @@ async function createAnnouncement({
   if (durationMinutes !== null && durationMinutes !== '' && durationMinutes !== undefined) {
     const parsed = parseInt(durationMinutes, 10);
     if (!isNaN(parsed) && parsed > 0) {
-      mins = Math.min(parsed, 525600); // máx 1 ano
+      mins = Math.min(parsed, 525600);
       expiresAt = addMinutesLocal(mins);
     }
   }
@@ -57,9 +59,9 @@ async function createAnnouncement({
   const res = await db.run(`
     INSERT INTO announcements (
       title, message, target_audience, target_user_ids, style, display_mode,
-      duration_minutes, expires_at, active, created_by, created_by_name, created_at
+      allow_replies, duration_minutes, expires_at, active, created_by, created_by_name, created_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     cleanTitle,
     cleanMessage,
@@ -67,6 +69,7 @@ async function createAnnouncement({
     cleanIds,
     cleanStyle,
     cleanMode,
+    allowRepliesVal,
     mins,
     expiresAt,
     activeVal,
@@ -83,6 +86,7 @@ async function createAnnouncement({
       id: res.lastInsertRowid,
       title: cleanTitle,
       target_audience: audience,
+      allow_replies: Boolean(allowReplies),
       duration_minutes: mins,
       expires_at: expiresAt
     }
@@ -121,15 +125,42 @@ async function getActiveForUser(user) {
     LIMIT 50
   `, [now]);
 
-  return rows.filter(r => doesUserMatchAnnouncement(user, r)).map(r => ({
-    ...r,
-    active: r.active === true || r.active === 1
-  }));
+  const matching = rows.filter(r => doesUserMatchAnnouncement(user, r));
+  if (matching.length === 0) return [];
+
+  const myReplies = await db.query(
+    'SELECT announcement_id, reply_text, created_at FROM announcement_replies WHERE user_id = ? ORDER BY id DESC',
+    [user.id]
+  );
+  const repliedMap = new Map();
+  for (const rep of myReplies) {
+    if (!repliedMap.has(rep.announcement_id)) {
+      repliedMap.set(rep.announcement_id, rep);
+    }
+  }
+
+  return matching.map(r => {
+    const myReply = repliedMap.get(r.id) || null;
+    return {
+      ...r,
+      active: r.active === true || r.active === 1,
+      allow_replies: r.allow_replies === true || r.allow_replies === 1,
+      my_reply: myReply
+    };
+  });
 }
 
 async function listAllAnnouncements() {
   const now = nowLocal();
   const rows = await db.query('SELECT * FROM announcements ORDER BY id DESC LIMIT 200');
+  const countRows = await db.query(
+    'SELECT announcement_id, COUNT(*) as total FROM announcement_replies GROUP BY announcement_id'
+  );
+  const countMap = new Map();
+  for (const c of countRows) {
+    countMap.set(c.announcement_id, parseInt(c.total || c.count || 0, 10));
+  }
+
   return rows.map(r => {
     const isActiveFlag = r.active === true || r.active === 1;
     const isExpired = Boolean(r.expires_at && r.expires_at <= now);
@@ -142,11 +173,78 @@ async function listAllAnnouncements() {
     return {
       ...r,
       active: isActiveFlag,
+      allow_replies: r.allow_replies === true || r.allow_replies === 1,
+      reply_count: countMap.get(r.id) || 0,
       is_expired: isExpired,
       is_live: isActiveFlag && !isExpired,
       target_user_ids_list: targetIds
     };
   });
+}
+
+async function toggleReplies(id, allowReplies, actor) {
+  const row = await db.queryOne('SELECT * FROM announcements WHERE id = ?', [id]);
+  if (!row) throw new Error('Mensagem não encontrada.');
+  const val = db.isPg ? Boolean(allowReplies) : (allowReplies ? 1 : 0);
+  await db.run('UPDATE announcements SET allow_replies = ? WHERE id = ?', [val, id]);
+
+  await logService.createLog({
+    userId: actor?.id,
+    username: actor?.username,
+    action: 'announcement_replies_toggled',
+    details: { id, allow_replies: Boolean(allowReplies) }
+  });
+  return true;
+}
+
+async function submitReply({ announcementId, replyText, user }) {
+  const cleanReply = String(replyText || '').trim();
+  if (!cleanReply) throw new Error('Digite sua resposta antes de enviar.');
+  if (cleanReply.length > 1500) throw new Error('Resposta muito longa (máximo 1500 caracteres).');
+
+  const row = await db.queryOne('SELECT * FROM announcements WHERE id = ?', [announcementId]);
+  if (!row) throw new Error('Mensagem não encontrada.');
+
+  const isActive = row.active === true || row.active === 1;
+  const now = nowLocal();
+  if (!isActive || (row.expires_at && row.expires_at <= now)) {
+    throw new Error('Esta mensagem já expirou ou foi encerrada.');
+  }
+
+  const repliesAllowed = row.allow_replies === true || row.allow_replies === 1;
+  if (!repliesAllowed) {
+    throw new Error('Respostas não estão habilitadas para esta mensagem.');
+  }
+
+  if (!doesUserMatchAnnouncement(user, row)) {
+    throw new Error('Sem permissão para responder esta mensagem.');
+  }
+
+  const res = await db.run(`
+    INSERT INTO announcement_replies (announcement_id, user_id, username, user_role, reply_text, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `, [announcementId, user.id, user.username, user.role, cleanReply, now]);
+
+  await logService.createLog({
+    userId: user.id,
+    username: user.username,
+    action: 'announcement_replied',
+    details: { announcement_id: announcementId, title: row.title }
+  });
+
+  return db.queryOne('SELECT * FROM announcement_replies WHERE id = ?', [res.lastInsertRowid]);
+}
+
+async function listReplies(announcementId) {
+  return db.query(
+    'SELECT * FROM announcement_replies WHERE announcement_id = ? ORDER BY id DESC LIMIT 500',
+    [announcementId]
+  );
+}
+
+async function deleteReply(replyId) {
+  await db.run('DELETE FROM announcement_replies WHERE id = ?', [replyId]);
+  return true;
 }
 
 async function cancelAnnouncement(id, actor) {
@@ -182,6 +280,10 @@ module.exports = {
   createAnnouncement,
   getActiveForUser,
   listAllAnnouncements,
+  toggleReplies,
+  submitReply,
+  listReplies,
+  deleteReply,
   cancelAnnouncement,
   deleteAnnouncement
 };

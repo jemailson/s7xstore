@@ -43,6 +43,8 @@ function PanelView({ user, onLogout, onUserUpdate }) {
   const [announcements, setAnnouncements] = useState([])
   const [dismissedBannerIds, setDismissedBannerIds] = useState([])
   const [popupAnnouncement, setPopupAnnouncement] = useState(null)
+  const [replyText, setReplyText] = useState('')
+  const [sendingReply, setSendingReply] = useState(false)
   const seenAlertIdsRef = useRef(new Set())
 
   const canMonitorSecurity = user?.role === 'owner' || user?.role === 'admin'
@@ -58,9 +60,13 @@ function PanelView({ user, onLogout, onUserUpdate }) {
         !localStorage.getItem(`s7x_seen_ann_${user?.id}_${a.id}`)
       )
       if (modalCandidate) {
-        setPopupAnnouncement(modalCandidate)
+        setPopupAnnouncement(prev => (prev && prev.id === modalCandidate.id ? prev : modalCandidate))
       } else {
-        setPopupAnnouncement(prev => (prev && list.some(a => a.id === prev.id) ? prev : null))
+        setPopupAnnouncement(prev => {
+          if (!prev) return null
+          const updated = list.find(a => a.id === prev.id)
+          return updated || null
+        })
       }
     } catch (_) {}
   }, [user?.id])
@@ -75,7 +81,27 @@ function PanelView({ user, onLogout, onUserUpdate }) {
     if (popupAnnouncement) {
       localStorage.setItem(`s7x_seen_ann_${user?.id}_${popupAnnouncement.id}`, '1')
     }
+    setReplyText('')
     setPopupAnnouncement(null)
+  }
+
+  async function handleSendAnnouncementReply() {
+    if (!popupAnnouncement || !replyText.trim()) {
+      toast('Digite sua resposta antes de enviar.', 'error')
+      return
+    }
+    setSendingReply(true)
+    try {
+      const res = await API.replyToAnnouncement(popupAnnouncement.id, replyText.trim())
+      toast('Resposta enviada!')
+      setReplyText('')
+      setPopupAnnouncement(prev => prev ? { ...prev, my_reply: res.reply } : null)
+      loadActiveAnnouncements()
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setSendingReply(false)
+    }
   }
 
   useEffect(() => {
@@ -258,14 +284,25 @@ function PanelView({ user, onLogout, onUserUpdate }) {
                     <div style={{ whiteSpace: 'pre-wrap', opacity: 0.95 }}>{ann.message}</div>
                   </div>
                 </div>
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setDismissedBannerIds(prev => [...prev, ann.id])}
-                  title="Fechar aviso"
-                  style={{ color: st.text, padding: '4px 6px', flexShrink: 0 }}
-                >
-                  <X size={16} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                  {ann.allow_replies && (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => { setReplyText(''); setPopupAnnouncement(ann) }}
+                      style={{ fontSize: '0.78rem', padding: '4px 10px' }}
+                    >
+                      Responder
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setDismissedBannerIds(prev => [...prev, ann.id])}
+                    title="Fechar aviso"
+                    style={{ color: st.text, padding: '4px 6px' }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
               </div>
             )
           })}
@@ -284,18 +321,75 @@ function PanelView({ user, onLogout, onUserUpdate }) {
           title={`📢 ${popupAnnouncement.title}`}
           onClose={closePopupAnnouncement}
           footer={
-            <button className="btn btn-primary" onClick={closePopupAnnouncement}>
-              Entendido
-            </button>
+            popupAnnouncement.allow_replies ? (
+              <>
+                <button className="btn btn-ghost" onClick={closePopupAnnouncement}>
+                  Fechar
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={handleSendAnnouncementReply}
+                  disabled={sendingReply || !replyText.trim()}
+                >
+                  {sendingReply ? 'Enviando...' : 'Enviar Resposta'}
+                </button>
+              </>
+            ) : (
+              <button className="btn btn-primary" onClick={closePopupAnnouncement}>
+                Entendido
+              </button>
+            )
           }
         >
           <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.95rem', lineHeight: 1.55, color: 'var(--text)' }}>
             {popupAnnouncement.message}
           </div>
-          <div style={{ marginTop: 14, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          <div style={{ marginTop: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
             Enviado por <strong>{popupAnnouncement.created_by_name || 'Administração'}</strong>
             {popupAnnouncement.expires_at ? ` · Válido até ${popupAnnouncement.expires_at}` : ''}
           </div>
+
+          {popupAnnouncement.allow_replies && (
+            <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+              {popupAnnouncement.my_reply && (
+                <div
+                  style={{
+                    marginBottom: 12,
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    background: 'rgba(16, 185, 129, 0.12)',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                    fontSize: '0.84rem',
+                    color: '#a7f3d0'
+                  }}
+                >
+                  <strong>Sua resposta enviada:</strong>
+                  <div style={{ marginTop: 4, whiteSpace: 'pre-wrap', color: '#fff' }}>
+                    {popupAnnouncement.my_reply.reply_text}
+                  </div>
+                </div>
+              )}
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: 6, color: 'var(--text-muted)' }}>
+                RESPONDER PARA A ADMINISTRAÇÃO
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Digite aqui sua sugestão ou resposta..."
+                value={replyText}
+                onChange={e => setReplyText(e.target.value)}
+                maxLength={1500}
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(0,0,0,0.35)',
+                  border: '1px solid var(--border)',
+                  color: 'var(--text)',
+                  resize: 'vertical'
+                }}
+              />
+            </div>
+          )}
         </Modal>
       )}
     </div>

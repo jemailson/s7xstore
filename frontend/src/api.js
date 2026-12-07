@@ -333,6 +333,22 @@ const API = {
 
   deleteAnnouncement(id) {
     return this.request(`/announcements/${id}`, { method: 'DELETE' });
+  },
+
+  replyToAnnouncement(id, reply_text) {
+    return this.request(`/announcements/${id}/reply`, { method: 'POST', body: { reply_text } });
+  },
+
+  toggleAnnouncementReplies(id, allow_replies) {
+    return this.request(`/announcements/${id}/replies-toggle`, { method: 'PATCH', body: { allow_replies } });
+  },
+
+  listAnnouncementReplies(id) {
+    return this.request(`/announcements/${id}/replies`);
+  },
+
+  deleteAnnouncementReply(replyId) {
+    return this.request(`/announcements/replies/${replyId}`, { method: 'DELETE' });
   }
 };
 

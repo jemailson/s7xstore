@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Megaphone, Send, Trash2, PowerOff, RefreshCw, Loader2, Clock, Users } from 'lucide-react'
+import { Megaphone, Send, Trash2, PowerOff, RefreshCw, Loader2, Clock, Users, MessageSquare, Lock, Unlock } from 'lucide-react'
 import API from '../api'
 import Topbar from '../components/Topbar'
+import Modal from '../components/Modal'
 import { useToast } from '../components/Toast'
 
 const AUDIENCE_LABELS = {
@@ -47,9 +48,14 @@ export default function AnnouncementsView({ onAnnouncementsUpdated }) {
   const [selectedUserIds, setSelectedUserIds] = useState([])
   const [style, setStyle] = useState('info')
   const [displayMode, setDisplayMode] = useState('both')
+  const [allowReplies, setAllowReplies] = useState(false)
   const [durationPreset, setDurationPreset] = useState('60')
   const [customAmount, setCustomAmount] = useState('')
   const [customUnit, setCustomUnit] = useState('hours')
+
+  const [viewingRepliesFor, setViewingRepliesFor] = useState(null)
+  const [repliesList, setRepliesList] = useState([])
+  const [loadingReplies, setLoadingReplies] = useState(false)
 
   const loadAll = useCallback(async () => {
     setLoading(true)
@@ -108,6 +114,7 @@ export default function AnnouncementsView({ onAnnouncementsUpdated }) {
         target_user_ids: targetAudience === 'selected' ? selectedUserIds : [],
         style,
         display_mode: displayMode,
+        allow_replies: allowReplies,
         duration_minutes: resolveDurationMinutes()
       })
       toast('Mensagem enviada e colocada no ar!')
@@ -121,6 +128,41 @@ export default function AnnouncementsView({ onAnnouncementsUpdated }) {
       toast(err.message, 'error')
     } finally {
       setSending(false)
+    }
+  }
+
+  async function handleToggleReplies(item) {
+    try {
+      await API.toggleAnnouncementReplies(item.id, !item.allow_replies)
+      toast(!item.allow_replies ? 'Respostas liberadas!' : 'Respostas desativadas!')
+      await loadAll()
+      if (onAnnouncementsUpdated) onAnnouncementsUpdated()
+    } catch (err) {
+      toast(err.message, 'error')
+    }
+  }
+
+  async function handleOpenReplies(item) {
+    setViewingRepliesFor(item)
+    setRepliesList([])
+    setLoadingReplies(true)
+    try {
+      const res = await API.listAnnouncementReplies(item.id)
+      setRepliesList(res.replies || [])
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setLoadingReplies(false)
+    }
+  }
+
+  async function handleDeleteReply(replyId) {
+    try {
+      await API.deleteAnnouncementReply(replyId)
+      setRepliesList(prev => prev.filter(r => r.id !== replyId))
+      loadAll()
+    } catch (err) {
+      toast(err.message, 'error')
     }
   }
 
@@ -174,7 +216,7 @@ export default function AnnouncementsView({ onAnnouncementsUpdated }) {
                 <div className="input-group" style={{ marginBottom: 0 }}>
                   <label>Título da Mensagem</label>
                   <input
-                    placeholder="Ex: Aviso Importante / Atualização / Promoção"
+                    placeholder="Ex: Aviso Importante / Atualização / Sugestões"
                     value={title}
                     onChange={e => setTitle(e.target.value)}
                   />
@@ -312,6 +354,17 @@ export default function AnnouncementsView({ onAnnouncementsUpdated }) {
                     <option value="modal">Apenas Pop-up na Tela</option>
                   </select>
                 </div>
+
+                <div className="input-group" style={{ marginBottom: 0 }}>
+                  <label>Respostas dos Usuários</label>
+                  <select
+                    value={allowReplies ? 'allow' : 'readonly'}
+                    onChange={e => setAllowReplies(e.target.value === 'allow')}
+                  >
+                    <option value="readonly">Somente leitura (apenas visualizar)</option>
+                    <option value="allow">Permitir que usuários respondam</option>
+                  </select>
+                </div>
               </div>
 
               <button type="submit" className="btn btn-primary" disabled={sending} style={{ justifyContent: 'center' }}>
@@ -365,6 +418,9 @@ export default function AnnouncementsView({ onAnnouncementsUpdated }) {
                               ? ` (${item.target_user_ids_list.length})`
                               : ''}
                           </span>
+                          <span className={`badge ${item.allow_replies ? 'badge-active' : 'badge-deactivated'}`}>
+                            {item.allow_replies ? 'Respostas abertas' : 'Somente leitura'}
+                          </span>
                           <strong style={{ fontSize: '0.96rem' }}>{item.title}</strong>
                         </div>
                         <span className="muted" style={{ fontSize: '0.78rem' }}>
@@ -382,7 +438,18 @@ export default function AnnouncementsView({ onAnnouncementsUpdated }) {
                           {item.expires_at ? `Expira em: ${item.expires_at}` : 'Sem expiração automática'}
                         </span>
 
-                        <div style={{ display: 'flex', gap: '6px' }}>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          {(item.allow_replies || item.reply_count > 0) && (
+                            <button className="btn btn-secondary btn-sm" onClick={() => handleOpenReplies(item)}>
+                              <MessageSquare size={13} /> Ver Respostas ({item.reply_count || 0})
+                            </button>
+                          )}
+                          {item.is_live && (
+                            <button className="btn btn-secondary btn-sm" onClick={() => handleToggleReplies(item)}>
+                              {item.allow_replies ? <Lock size={13} /> : <Unlock size={13} />}
+                              {item.allow_replies ? 'Bloquear Respostas' : 'Liberar Respostas'}
+                            </button>
+                          )}
                           {item.is_live && (
                             <button className="btn btn-warning btn-sm" onClick={() => handleCancel(item)}>
                               <PowerOff size={13} /> Tirar do Ar
@@ -401,6 +468,58 @@ export default function AnnouncementsView({ onAnnouncementsUpdated }) {
           </div>
         </div>
       </section>
+
+      {viewingRepliesFor && (
+        <Modal
+          title={`Respostas: ${viewingRepliesFor.title}`}
+          onClose={() => setViewingRepliesFor(null)}
+          footer={<button className="btn btn-ghost" onClick={() => setViewingRepliesFor(null)}>Fechar</button>}
+        >
+          <div style={{ maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {loadingReplies ? (
+              <div style={{ display: 'flex', justifyContent: 'center', padding: '24px' }}>
+                <Loader2 size={24} className="spin" style={{ color: 'var(--primary)' }} />
+              </div>
+            ) : repliesList.length === 0 ? (
+              <div className="empty" style={{ padding: '24px' }}>Nenhuma resposta recebida ainda.</div>
+            ) : repliesList.map(r => (
+              <div
+                key={r.id}
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  background: 'var(--bg-hover)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <strong>{r.username}</strong>
+                    {r.user_role && (
+                      <span className="badge badge-awaiting" style={{ fontSize: '0.68rem' }}>{r.user_role}</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span className="muted" style={{ fontSize: '0.75rem' }}>{r.created_at}</span>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => handleDeleteReply(r.id)}
+                      title="Apagar resposta"
+                      style={{ color: 'var(--danger)', padding: '3px 6px' }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+                <div style={{ fontSize: '0.9rem', whiteSpace: 'pre-wrap' }}>{r.reply_text}</div>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
     </>
   )
 }
