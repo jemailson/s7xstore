@@ -1,6 +1,8 @@
 const jwt = require('jsonwebtoken');
 const config = require('../config');
 const userService = require('../services/userService');
+const securityService = require('../services/securityService');
+const { getClientIp } = require('../utils/helpers');
 
 async function authRequired(req, res, next) {
   const header = req.headers.authorization;
@@ -36,6 +38,20 @@ async function authRequired(req, res, next) {
 function requireRoles(...roles) {
   return (req, res, next) => {
     if (!req.user || !roles.includes(req.user.role)) {
+      if (req.user) {
+        securityService.createAlert({
+          severity: 'high',
+          category: 'unauthorized_access',
+          title: 'Tentativa de Acesso a Rota Administrativa Sem Permissão',
+          details: `Usuário "${req.user.username}" (${req.user.role}) tentou acessar ${req.originalUrl}`,
+          ipAddress: getClientIp(req),
+          userId: req.user.id,
+          username: req.user.username,
+          path: req.originalUrl,
+          method: req.method,
+          userAgent: req.headers['user-agent']
+        }).catch(() => {});
+      }
       return res.status(403).json({ error: 'Sem permissão' });
     }
     next();

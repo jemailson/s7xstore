@@ -1,12 +1,22 @@
 const express = require('express');
 const https = require('https');
 const querystring = require('querystring');
+const rateLimit = require('express-rate-limit');
 const userService = require('../services/userService');
 const { signToken, authRequired } = require('../middleware/auth');
 const { getClientIp } = require('../utils/helpers');
 const logService = require('../services/logService');
+const { trackAuthOrKeyFailure } = require('../middleware/security');
 
 const router = express.Router();
+
+const loginLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Muitas tentativas de login. Aguarde alguns minutos.' }
+});
 
 const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID;
 const DISCORD_CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET;
@@ -121,7 +131,7 @@ router.get('/discord/callback', async (req, res) => {
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const { username, password, device_id, turnstileToken } = req.body || {};
     if (!username || !password) {
@@ -153,11 +163,19 @@ router.post('/login', async (req, res) => {
 
     const user = await userService.authenticate(username, password, device_id);
     if (!user) {
+      const clientIp = getClientIp(req);
       await logService.createLog({
         username,
         action: 'login_failed',
         details: { username },
-        ipAddress: getClientIp(req)
+        ipAddress: clientIp
+      });
+      await trackAuthOrKeyFailure({
+        type: 'login',
+        ip: clientIp,
+        username,
+        path: '/api/auth/login',
+        userAgent: req.headers['user-agent']
       });
       return res.status(401).json({ error: 'Credenciais inválidas' });
     }

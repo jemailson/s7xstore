@@ -58,6 +58,7 @@ export default function KeysView({ user, onUserUpdate }) {
 
   const [quantity, setQuantity] = useState(1)
   const [targetUserId, setTargetUserId] = useState('')
+  const [filterUserId, setFilterUserId] = useState('')
   const [userList, setUserList] = useState([])
   const [loadingUsers, setLoadingUsers] = useState(false)
 
@@ -150,7 +151,11 @@ export default function KeysView({ user, onUserUpdate }) {
   async function loadKeys() {
     setLoading(true)
     try {
-      const data = await API.listKeys({ search, offset, limit })
+      const params = { search, offset, limit }
+      if (isAdminOrOwner && filterUserId) {
+        params.user_id = filterUserId
+      }
+      const data = await API.listKeys(params)
       setKeys(data.keys || [])
       setTotal(data.total || 0)
     } catch (err) {
@@ -180,8 +185,9 @@ export default function KeysView({ user, onUserUpdate }) {
     if (!isAdminOrOwner) return
     setLoadingUsers(true)
     try {
-      const data = await API.listUsers({ limit: 500, offset: 0 })
-      const list = (data.users || []).filter(u => u.role === 'reseller' || u.role === 'admin')
+      const data = await API.listUsers({ limit: 2000, offset: 0 })
+      const raw = data.profiles || data.users || []
+      const list = raw.filter(u => u.role === 'reseller' || u.role === 'admin' || u.role === 'owner')
       setUserList(list)
     } catch {
       // silencioso
@@ -190,7 +196,8 @@ export default function KeysView({ user, onUserUpdate }) {
     }
   }
 
-  useEffect(() => { loadKeys() }, [offset])
+  useEffect(() => { loadUsers() }, [])
+  useEffect(() => { loadKeys() }, [offset, filterUserId])
 
   function handleFilter() {
     setOffset(0)
@@ -269,14 +276,28 @@ export default function KeysView({ user, onUserUpdate }) {
       <section className="page-content">
         <div className="card">
           <div className="card-header">
-            <div className="toolbar" style={{ width: '100%' }}>
+            <div className="toolbar" style={{ width: '100%', flexWrap: 'wrap', gap: '8px' }}>
               <input
                 className="search"
-                placeholder="Buscar por key, produto, IP, data..."
+                placeholder="Buscar por key, usuário, produto, IP, data..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleFilter()}
               />
+              {isAdminOrOwner && (
+                <select
+                  value={filterUserId}
+                  onChange={e => { setOffset(0); setFilterUserId(e.target.value) }}
+                  style={{ minWidth: '190px' }}
+                >
+                  <option value="">Todos os usuários</option>
+                  {userList.map(u => (
+                    <option key={u.id} value={u.id}>
+                      {u.username} ({u.role})
+                    </option>
+                  ))}
+                </select>
+              )}
               <button className="btn btn-secondary" onClick={handleFilter}>Filtrar</button>
             </div>
           </div>
@@ -285,6 +306,7 @@ export default function KeysView({ user, onUserUpdate }) {
               <thead>
                 <tr>
                   <th>Key</th>
+                  {isAdminOrOwner && <th>Usuário</th>}
                   <th>Duração</th>
                   <th>Produto / Dispositivo</th>
                   <th>IP</th>
@@ -295,7 +317,7 @@ export default function KeysView({ user, onUserUpdate }) {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="6">
+                    <td colSpan={isAdminOrOwner ? '7' : '6'}>
                       <div className="table-loading-state">
                         <Loader2 size={28} className="spin" style={{ color: 'var(--primary)' }} />
                         <span>Carregando keys...</span>
@@ -303,7 +325,7 @@ export default function KeysView({ user, onUserUpdate }) {
                     </td>
                   </tr>
                 ) : keys.length === 0 ? (
-                  <tr><td colSpan="6"><div className="empty">Nenhuma key encontrada</div></td></tr>
+                  <tr><td colSpan={isAdminOrOwner ? '7' : '6'}><div className="empty">Nenhuma key encontrada</div></td></tr>
                 ) : keys.map(key => (
                   <tr key={key.id}>
                     <td className="mono">
@@ -322,6 +344,18 @@ export default function KeysView({ user, onUserUpdate }) {
                         </button>
                       </div>
                     </td>
+                    {isAdminOrOwner && (
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontWeight: 600 }}>{key.owner_username || '—'}</span>
+                          {key.owner_role && (
+                            <span className="badge badge-awaiting" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
+                              {key.owner_role}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    )}
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <span>{formatDuration(key.duration_days)}</span>

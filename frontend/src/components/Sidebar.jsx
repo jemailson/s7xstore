@@ -1,4 +1,4 @@
-import { LayoutDashboard, Key, Users, ScrollText, Award, LogOut, ShieldCheck, PlusSquare, X, Wallet, Download, LifeBuoy, Settings, CloudUpload } from 'lucide-react'
+import { LayoutDashboard, Key, Users, ScrollText, Award, LogOut, ShieldCheck, ShieldAlert, PlusSquare, X, Wallet, Download, LifeBuoy, Settings, CloudUpload } from 'lucide-react'
 import logo from '../assets/logo.jpg'
 import { useLanguage } from '../contexts/LanguageContext'
 
@@ -13,6 +13,7 @@ const ICONS = {
   permissions: ShieldCheck,
   bulk_keys: PlusSquare,
   logs: ScrollText,
+  security: ShieldAlert,
   credits: Award
 }
 
@@ -27,6 +28,7 @@ const NAV_ITEMS = [
   { id: 'permissions', labelKey: 'nav_permissions' },
   { id: 'bulk_keys', labelKey: 'nav_bulk_keys' },
   { id: 'logs', labelKey: 'nav_logs' },
+  { id: 'security', labelKey: 'nav_security' },
   { id: 'credits', labelKey: 'nav_credits' }
 ]
 
@@ -35,14 +37,14 @@ function canSee(page, role) {
   if (role === 'download_admin') {
     return page === 'download' || page === 'public_files'
   }
-  if (page === 'profiles' || page === 'logs') return role === 'owner' || role === 'admin'
+  if (page === 'profiles' || page === 'logs' || page === 'security') return role === 'owner' || role === 'admin'
   if (page === 'permissions' || page === 'bulk_keys') return role === 'owner'
   if (page === 'public_files') return role === 'owner' || role === 'admin'
   if (page === 'keys') return role === 'reseller' || role === 'admin' || role === 'owner'
   return true
 }
 
-export default function Sidebar({ user, page, onNavigate, onLogout, onEditProfile, isOpen, onClose }) {
+export default function Sidebar({ user, page, onNavigate, onLogout, onEditProfile, isOpen, onClose, unreadAlerts = 0 }) {
   const { t } = useLanguage()
   const displayName = user?.display_name || user?.username || 'Usuário'
   const firstLetter = displayName.charAt(0).toUpperCase()
@@ -82,7 +84,22 @@ export default function Sidebar({ user, page, onNavigate, onLogout, onEditProfil
                 }}
               >
                 <Icon size={18} />
-                {t(item.labelKey)}
+                <span style={{ flex: 1, textAlign: 'left' }}>{t(item.labelKey)}</span>
+                {item.id === 'security' && unreadAlerts > 0 && (
+                  <span
+                    style={{
+                      background: '#ef4444',
+                      color: '#fff',
+                      fontSize: '0.7rem',
+                      fontWeight: 800,
+                      borderRadius: '999px',
+                      padding: '1px 7px',
+                      lineHeight: '1.4'
+                    }}
+                  >
+                    {unreadAlerts}
+                  </span>
+                )}
               </button>
             )
           })}

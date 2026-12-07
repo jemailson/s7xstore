@@ -222,6 +222,36 @@ async function initSchema(db, isPg = false) {
     } catch (e) {}
     try {
       await db.query(`
+        CREATE TABLE IF NOT EXISTS security_alerts (
+          id SERIAL PRIMARY KEY,
+          severity VARCHAR(20) NOT NULL DEFAULT 'high',
+          category VARCHAR(80) NOT NULL,
+          title VARCHAR(255) NOT NULL,
+          details TEXT,
+          ip_address VARCHAR(100),
+          user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          username VARCHAR(255),
+          path VARCHAR(255),
+          method VARCHAR(20),
+          user_agent TEXT,
+          acknowledged BOOLEAN NOT NULL DEFAULT false,
+          created_at VARCHAR(50) NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+        );
+      `);
+      await db.query('CREATE INDEX IF NOT EXISTS idx_security_alerts_ack_id ON security_alerts(acknowledged, id DESC);');
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS blocked_ips (
+          id SERIAL PRIMARY KEY,
+          ip_address VARCHAR(100) UNIQUE NOT NULL,
+          reason TEXT,
+          blocked_by VARCHAR(255),
+          expires_at VARCHAR(50) DEFAULT NULL,
+          created_at VARCHAR(50) NOT NULL DEFAULT TO_CHAR(NOW(), 'YYYY-MM-DD HH24:MI:SS')
+        );
+      `);
+    } catch (e) {}
+    try {
+      await db.query(`
         CREATE TABLE IF NOT EXISTS system_migrations (
           id VARCHAR(100) PRIMARY KEY,
           applied_at VARCHAR(50)
@@ -438,6 +468,36 @@ async function initSchema(db, isPg = false) {
         )
       `).run();
       try { db.prepare('CREATE INDEX IF NOT EXISTS idx_upp_user_id ON user_product_permissions(user_id)').run(); } catch (e2) {}
+    } catch (e) {}
+    try {
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS security_alerts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          severity TEXT NOT NULL DEFAULT 'high',
+          category TEXT NOT NULL,
+          title TEXT NOT NULL,
+          details TEXT,
+          ip_address TEXT,
+          user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          username TEXT,
+          path TEXT,
+          method TEXT,
+          user_agent TEXT,
+          acknowledged INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        )
+      `).run();
+      try { db.prepare('CREATE INDEX IF NOT EXISTS idx_security_alerts_ack_id ON security_alerts(acknowledged, id DESC)').run(); } catch (e2) {}
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS blocked_ips (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ip_address TEXT UNIQUE NOT NULL,
+          reason TEXT,
+          blocked_by TEXT,
+          expires_at TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        )
+      `).run();
     } catch (e) {}
     try {
       db.prepare(`

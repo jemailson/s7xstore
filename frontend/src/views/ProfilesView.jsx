@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { UserPlus, Loader2, Shield, Ban, Eye } from 'lucide-react'
+import { UserPlus, Loader2, Shield, Ban, Eye, Key, Copy } from 'lucide-react'
 import API from '../api'
 import Topbar from '../components/Topbar'
 import Modal from '../components/Modal'
@@ -40,6 +40,11 @@ export default function ProfilesView({ user }) {
   const [showPerms, setShowPerms] = useState(null)
   const [permsData, setPermsData] = useState([])
   const [permsLoading, setPermsLoading] = useState(false)
+  const [showUserKeys, setShowUserKeys] = useState(null)
+  const [userKeysList, setUserKeysList] = useState([])
+  const [userKeysTotal, setUserKeysTotal] = useState(0)
+  const [userKeysLoading, setUserKeysLoading] = useState(false)
+  const [userKeysSearch, setUserKeysSearch] = useState('')
   const [form, setForm] = useState({ username: '', password: '', role: 'reseller', reseller_type: 'classic', credits: 0 })
   const [crAmount, setCrAmount] = useState(10)
   const [crSet, setCrSet] = useState('')
@@ -68,6 +73,20 @@ export default function ProfilesView({ user }) {
       toast(err.message, 'error')
     } finally {
       setPermsLoading(false)
+    }
+  }
+
+  async function openUserKeys(p, searchTerm = '') {
+    setShowUserKeys(p)
+    setUserKeysLoading(true)
+    try {
+      const data = await API.listKeys({ user_id: p.id, search: searchTerm, limit: 200, offset: 0 })
+      setUserKeysList(data.keys || [])
+      setUserKeysTotal(data.total || 0)
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setUserKeysLoading(false)
     }
   }
 
@@ -302,6 +321,15 @@ export default function ProfilesView({ user }) {
                       </td>
                       <td>
                         <div className="actions" style={{ flexWrap: 'wrap', gap: 4 }}>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => { setUserKeysSearch(''); openUserKeys(p, '') }}
+                            title="Ver todas as keys geradas por este usuário"
+                            style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+                          >
+                            <Eye size={12} />
+                            Ver Keys
+                          </button>
                           {isEditable && (
                             <>
                               <button className="btn btn-info btn-sm" onClick={() => { setShowCredits(p); setCrAmount(10); setCrSet('') }}>Créditos</button>
@@ -481,6 +509,78 @@ export default function ProfilesView({ user }) {
               ))}
             </div>
           )}
+        </Modal>
+      )}
+
+      {/* Modal Keys do Usuário */}
+      {showUserKeys && (
+        <Modal
+          title={`Keys geradas por ${showUserKeys.username}`}
+          onClose={() => setShowUserKeys(null)}
+          footer={<button className="btn btn-ghost" onClick={() => setShowUserKeys(null)}>Fechar</button>}
+        >
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <input
+              placeholder="Buscar key, IP, dispositivo..."
+              value={userKeysSearch}
+              onChange={e => setUserKeysSearch(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && openUserKeys(showUserKeys, userKeysSearch)}
+              style={{ flex: 1 }}
+            />
+            <button className="btn btn-secondary btn-sm" onClick={() => openUserKeys(showUserKeys, userKeysSearch)}>
+              Filtrar
+            </button>
+          </div>
+          <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 10 }}>
+            Total encontrado: <strong>{userKeysTotal}</strong> key(s)
+          </div>
+          <div style={{ maxHeight: '55vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {userKeysLoading ? (
+              <div style={{ display: 'flex', justifyContent: 'center', padding: 24 }}>
+                <Loader2 size={24} className="spin" style={{ color: 'var(--primary)' }} />
+              </div>
+            ) : userKeysList.length === 0 ? (
+              <div className="empty" style={{ padding: 24 }}>Nenhuma key gerada por este usuário.</div>
+            ) : userKeysList.map(k => (
+              <div
+                key={k.id}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: 'var(--bg-hover)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Key size={13} style={{ color: 'var(--primary)' }} />
+                    <strong className="mono" style={{ fontSize: '0.9rem', color: 'var(--primary)' }}>{k.key_code}</strong>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '2px 6px' }}
+                      onClick={() => { navigator.clipboard.writeText(k.key_code); toast('Key copiada!') }}
+                      title="Copiar Key"
+                    >
+                      <Copy size={12} />
+                    </button>
+                  </div>
+                  <span className={`badge ${k.status === 'active' ? 'badge-active' : k.status === 'expired' ? 'badge-expired' : 'badge-paused'}`}>
+                    {k.status_label || k.status}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                  <span>Duração: <strong>{k.duration_days < 1 ? `${Math.round(k.duration_days * 24)}h` : `${Math.round(k.duration_days)}d`}</strong>{k.plan ? ` (${k.plan})` : ''}</span>
+                  <span>Disp.: <strong>{k.device_info || k.device_id || '—'}</strong></span>
+                  <span>IP: <strong className="mono">{k.activation_ip || '—'}</strong></span>
+                  <span>Criada: <strong>{k.created_at || '—'}</strong></span>
+                  <span>Expira: <strong>{k.expires_at || '—'}</strong></span>
+                </div>
+              </div>
+            ))}
+          </div>
         </Modal>
       )}
     </>

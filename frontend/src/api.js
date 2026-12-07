@@ -284,6 +284,35 @@ const API = {
 
   detectLanguage() {
     return this.request('/geo/detect-language');
+  },
+
+  getSecurityAlerts(params = {}) {
+    const q = new URLSearchParams(params).toString();
+    return this.request(`/security/alerts?${q}`);
+  },
+
+  ackSecurityAlert(id) {
+    return this.request(`/security/alerts/${id}/ack`, { method: 'POST' });
+  },
+
+  ackAllSecurityAlerts() {
+    return this.request('/security/alerts/ack-all', { method: 'POST' });
+  },
+
+  deleteSecurityAlert(id) {
+    return this.request(`/security/alerts/${id}`, { method: 'DELETE' });
+  },
+
+  getBlockedIps() {
+    return this.request('/security/blocked-ips');
+  },
+
+  blockIp(body) {
+    return this.request('/security/block-ip', { method: 'POST', body });
+  },
+
+  unblockIp(ip) {
+    return this.request(`/security/block-ip/${encodeURIComponent(ip)}`, { method: 'DELETE' });
   }
 };
 

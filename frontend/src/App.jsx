@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react'
-import { Menu } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { Menu, ShieldAlert } from 'lucide-react'
 import API from './api'
 import logo from './assets/logo.jpg'
-import { ToastProvider } from './components/Toast'
+import { ToastProvider, useToast } from './components/Toast'
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext'
 import LanguageSelector from './components/LanguageSelector'
 import Sidebar from './components/Sidebar'
+import { initAntiTamper, setSecurityContext } from './utils/antiTamper'
 import LoginView from './views/LoginView'
 import DashboardView from './views/DashboardView'
 import KeysView from './views/KeysView'
@@ -20,12 +21,52 @@ import SupportView from './views/SupportView'
 import PublicDownloadView from './views/PublicDownloadView'
 import PublicFilesAdminView from './views/PublicFilesAdminView'
 import PublicFileDownloadView from './views/PublicFileDownloadView'
+import SecurityAlertsView from './views/SecurityAlertsView'
 
 function PanelView({ user, onLogout, onUserUpdate }) {
   const { t } = useLanguage()
+  const toast = useToast()
   const initialPage = user?.role === 'download_admin' ? 'download' : 'dashboard'
   const [page, setPage] = useState(initialPage)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [unreadAlerts, setUnreadAlerts] = useState(0)
+  const [latestAlert, setLatestAlert] = useState(null)
+  const seenAlertIdsRef = useRef(new Set())
+
+  const canMonitorSecurity = user?.role === 'owner' || user?.role === 'admin'
+
+  useEffect(() => {
+    if (!canMonitorSecurity) return
+    let active = true
+
+    async function pollAlerts() {
+      try {
+        const res = await API.getSecurityAlerts({ unread_only: 1, limit: 5 })
+        if (!active) return
+        const count = res.unreadCount || 0
+        setUnreadAlerts(count)
+        const list = res.alerts || []
+        if (list.length > 0) {
+          setLatestAlert(list[0])
+          for (const al of list) {
+            if (!seenAlertIdsRef.current.has(al.id)) {
+              seenAlertIdsRef.current.add(al.id)
+              toast(`🚨 Alerta de Segurança: ${al.title} (IP: ${al.ip_address || '—'})`, 'error')
+            }
+          }
+        } else {
+          setLatestAlert(null)
+        }
+      } catch (_) {}
+    }
+
+    pollAlerts()
+    const timer = setInterval(pollAlerts, 10000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [canMonitorSecurity, toast])
 
   function handleNavigate(p) {
     const role = user?.role
@@ -36,7 +77,7 @@ function PanelView({ user, onLogout, onUserUpdate }) {
       setPage(p)
       return
     }
-    if ((p === 'profiles' || p === 'logs') && role !== 'owner' && role !== 'admin') {
+    if ((p === 'profiles' || p === 'logs' || p === 'security') && role !== 'owner' && role !== 'admin') {
       p = 'dashboard'
     }
     if ((p === 'permissions' || p === 'bulk_keys') && role !== 'owner') {
@@ -70,6 +111,8 @@ function PanelView({ user, onLogout, onUserUpdate }) {
         return <BulkKeysView />
       case 'logs':
         return <LogsView user={user} />
+      case 'security':
+        return <SecurityAlertsView user={user} onAlertsChange={setUnreadAlerts} />
       case 'credits':
         return <CreditsView />
       default:
@@ -107,8 +150,38 @@ function PanelView({ user, onLogout, onUserUpdate }) {
         onEditProfile={() => setPage('profile_edit')}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        unreadAlerts={unreadAlerts}
       />
       <main className="main-content">
+        {canMonitorSecurity && unreadAlerts > 0 && page !== 'security' && (
+          <div
+            style={{
+              background: 'linear-gradient(90deg, rgba(239, 68, 68, 0.22), rgba(153, 27, 27, 0.28))',
+              borderBottom: '1px solid rgba(239, 68, 68, 0.5)',
+              padding: '10px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexWrap: 'wrap'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#fecaca', fontSize: '0.88rem' }}>
+              <ShieldAlert size={18} style={{ color: '#f87171', flexShrink: 0 }} />
+              <span>
+                <strong>{unreadAlerts} alerta(s) de invasão/ataque não lido(s)</strong>
+                {latestAlert ? ` — Último: ${latestAlert.title} (IP: ${latestAlert.ip_address || '—'})` : ''}
+              </span>
+            </div>
+            <button
+              className="btn btn-danger btn-sm"
+              onClick={() => setPage('security')}
+              style={{ fontWeight: 700 }}
+            >
+              Ver Alertas de Segurança
+            </button>
+          </div>
+        )}
         {page === 'profile_edit' ? (
           <ProfileEditView
             user={user}
@@ -266,6 +339,14 @@ function MainApp() {
   if (fileMatch) {
     return <PublicFileDownloadView slug={fileMatch[1]} />
   }
+
+  useEffect(() => {
+    initAntiTamper()
+  }, [])
+
+  useEffect(() => {
+    setSecurityContext(user)
+  }, [user])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)

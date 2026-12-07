@@ -2,6 +2,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const validationService = require('../services/validationService');
 const { getClientIp } = require('../utils/helpers');
+const { trackAuthOrKeyFailure } = require('../middleware/security');
 
 const router = express.Router();
 
@@ -27,6 +28,16 @@ router.post('/', validateLimiter, async (req, res) => {
       deviceInfo,
       ipAddress
     });
+
+    if (!result.success) {
+      trackAuthOrKeyFailure({
+        type: 'key_validate',
+        ip: ipAddress,
+        keyCode,
+        path: '/api/validate',
+        userAgent: req.headers['user-agent']
+      }).catch(() => {});
+    }
 
     const isApkRequest = user !== undefined || uid !== undefined;
 
@@ -69,6 +80,16 @@ router.get('/', validateLimiter, async (req, res) => {
       deviceInfo,
       ipAddress
     });
+
+    if (!result.success) {
+      trackAuthOrKeyFailure({
+        type: 'key_validate',
+        ip: ipAddress,
+        keyCode,
+        path: '/api/validate',
+        userAgent: req.headers['user-agent']
+      }).catch(() => {});
+    }
 
     const isApkRequest = req.query.user !== undefined || req.query.uid !== undefined;
 

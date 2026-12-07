@@ -3,10 +3,12 @@ const express = require('express');
 const path = require('path');
 const cors = require('cors');
 const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const config = require('./src/config');
 const { connectAndInit } = require('./src/database/db');
 const userService = require('./src/services/userService');
 const bcrypt = require('bcryptjs');
+const { ipBlockMiddleware, securityGuardMiddleware, trackAuthOrKeyFailure } = require('./src/middleware/security');
 
 const authRoutes = require('./src/routes/auth');
 const keysRoutes = require('./src/routes/keys');
@@ -21,6 +23,7 @@ const walletRoutes = require('./src/routes/wallet');
 const downloadsRoutes = require('./src/routes/downloads');
 const publicFilesRoutes = require('./src/routes/publicFiles');
 const geoRoutes = require('./src/routes/geo');
+const securityRoutes = require('./src/routes/security');
 
 async function ensureOwner() {
   const targetUsername = String(process.env.OWNER_USERNAME || config.owner?.username || 'owner').trim();
@@ -66,18 +69,54 @@ async function ensureOwner() {
 
 const app = express();
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(helmet({
-  contentSecurityPolicy: false
+  frameguard: { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "https://challenges.cloudflare.com"],
+      frameSrc: ["'self'", "https://challenges.cloudflare.com"],
+      connectSrc: ["'self'", "https://challenges.cloudflare.com"],
+      workerSrc: ["'self'", "blob:"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com"],
+      imgSrc: ["'self'", "data:", "https:"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"]
+    }
+  }
 }));
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  if (req.path.endsWith('.map')) {
+    return res.status(404).end();
+  }
+  next();
+});
 app.use(cors());
 app.use(express.json({ limit: '150mb' }));
 app.use(express.urlencoded({ extended: true, limit: '150mb' }));
+app.use(ipBlockMiddleware);
+app.use(securityGuardMiddleware);
+
+const globalApiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 180,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Limite de requisições atingido. Aguarde um momento.' }
+});
 
 connectAndInit().then(async () => {
   console.log('Banco de dados inicializado com sucesso.');
   await ensureOwner();
 
+  app.use('/api', globalApiLimiter);
   app.use('/api/auth', authRoutes);
   app.use('/api/keys', keysRoutes);
   app.use('/api/users', usersRoutes);
@@ -91,12 +130,12 @@ connectAndInit().then(async () => {
   app.use('/api/downloads', downloadsRoutes);
   app.use('/api/public-files', publicFilesRoutes);
   app.use('/api/geo', geoRoutes);
+  app.use('/api/security', securityRoutes);
 
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', service: 'S7X Store' });
   });
 
-  const rateLimit = require('express-rate-limit');
   const validationService = require('./src/services/validationService');
   const { getClientIp } = require('./src/utils/helpers');
   const config = require('./src/config');
@@ -132,6 +171,13 @@ connectAndInit().then(async () => {
         
         return res.status(200).type('text/plain').send(deviceId);
       } else {
+        trackAuthOrKeyFailure({
+          type: 'key_validate',
+          ip: ipAddress,
+          keyCode,
+          path: '/CheckLogin.php',
+          userAgent: req.headers['user-agent']
+        }).catch(() => {});
         return res.status(403).type('text/plain').send(result.message || config.validationMessages.INVALID);
       }
     } catch (err) {
@@ -170,6 +216,13 @@ connectAndInit().then(async () => {
           versao_numero: '2.0'
         });
       } else {
+        trackAuthOrKeyFailure({
+          type: 'key_validate',
+          ip: ipAddress,
+          keyCode,
+          path: '/api/apk/login',
+          userAgent: req.headers['user-agent']
+        }).catch(() => {});
         return res.status(403).json({
           status: 'failed',
           message: result.message || config.validationMessages.INVALID
@@ -204,7 +257,13 @@ connectAndInit().then(async () => {
         const token = 'PM_' + crypto.createHash('sha256').update(keyCode).digest('hex').substring(0, 32);
         return res.status(200).type('text/plain').send(token);
       } else {
-        
+        trackAuthOrKeyFailure({
+          type: 'key_validate',
+          ip: ipAddress,
+          keyCode,
+          path: '/auth',
+          userAgent: req.headers['user-agent']
+        }).catch(() => {});
         if (result.message === config.validationMessages.OTHER_DEVICE) {
           return res.status(200).type('text/plain').send('2'); 
         }

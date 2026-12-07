@@ -157,7 +157,7 @@ async function createKeys({ userId, quantity = 1, durationDays = 30, prefix = 'S
   return created;
 }
 
-async function listKeys({ actor, search = '', status = '', limit = 50, offset = 0 } = {}) {
+async function listKeys({ actor, search = '', status = '', userId = null, limit = 50, offset = 0 } = {}) {
   let sql = `
     SELECT k.*, u.username as owner_username, u.role as owner_role
     FROM keys k
@@ -172,8 +172,21 @@ async function listKeys({ actor, search = '', status = '', limit = 50, offset = 
   } else if (actor.role === config.roles.ADMIN) {
     const managed = await userService.getManagedUserIds(actor.id);
     const ids = [actor.id, ...managed];
-    sql += ` AND k.user_id IN (${ids.map(() => '?').join(',')})`;
-    params.push(...ids);
+    if (userId) {
+      const targetUid = parseInt(userId, 10);
+      if (ids.includes(targetUid)) {
+        sql += ' AND k.user_id = ?';
+        params.push(targetUid);
+      } else {
+        return [];
+      }
+    } else {
+      sql += ` AND k.user_id IN (${ids.map(() => '?').join(',')})`;
+      params.push(...ids);
+    }
+  } else if (actor.role === config.roles.OWNER && userId) {
+    sql += ' AND k.user_id = ?';
+    params.push(parseInt(userId, 10));
   }
 
   if (status) {
@@ -214,7 +227,7 @@ async function listKeys({ actor, search = '', status = '', limit = 50, offset = 
   return processedKeys;
 }
 
-async function countKeys({ actor, search = '', status = '' } = {}) {
+async function countKeys({ actor, search = '', status = '', userId = null } = {}) {
   let sql = `
     SELECT COUNT(*) as total
     FROM keys k
@@ -229,8 +242,21 @@ async function countKeys({ actor, search = '', status = '' } = {}) {
   } else if (actor.role === config.roles.ADMIN) {
     const managed = await userService.getManagedUserIds(actor.id);
     const ids = [actor.id, ...managed];
-    sql += ` AND k.user_id IN (${ids.map(() => '?').join(',')})`;
-    params.push(...ids);
+    if (userId) {
+      const targetUid = parseInt(userId, 10);
+      if (ids.includes(targetUid)) {
+        sql += ' AND k.user_id = ?';
+        params.push(targetUid);
+      } else {
+        return 0;
+      }
+    } else {
+      sql += ` AND k.user_id IN (${ids.map(() => '?').join(',')})`;
+      params.push(...ids);
+    }
+  } else if (actor.role === config.roles.OWNER && userId) {
+    sql += ' AND k.user_id = ?';
+    params.push(parseInt(userId, 10));
   }
 
   if (status) {

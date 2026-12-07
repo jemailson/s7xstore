@@ -13,6 +13,7 @@ router.get('/', async (req, res) => {
   try {
     const search = String(req.query.search || '').trim();
     const status = String(req.query.status || '').trim();
+    const userId = req.query.user_id ? parseInt(req.query.user_id, 10) : null;
     const limit = Math.min(parseInt(req.query.limit || '50', 10), 200);
     const offset = parseInt(req.query.offset || '0', 10);
 
@@ -20,6 +21,7 @@ router.get('/', async (req, res) => {
       actor: req.user,
       search,
       status,
+      userId,
       limit,
       offset
     });
@@ -27,7 +29,8 @@ router.get('/', async (req, res) => {
     const total = await keyService.countKeys({
       actor: req.user,
       search,
-      status
+      status,
+      userId
     });
 
     return res.json({ keys, total, limit, offset });
