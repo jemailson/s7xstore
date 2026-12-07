@@ -152,6 +152,9 @@ router.post('/block-ip', async (req, res) => {
   try {
     const { ip_address, reason } = req.body || {};
     if (!ip_address) return res.status(400).json({ error: 'IP não informado.' });
+    if (String(ip_address).trim() === getClientIp(req)) {
+      return res.status(400).json({ error: 'Você não pode bloquear o seu próprio IP atual.' });
+    }
     const record = await securityService.blockIp({
       ipAddress: ip_address,
       reason: reason || 'Bloqueado manualmente pelo painel',
