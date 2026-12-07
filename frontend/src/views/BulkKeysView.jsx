@@ -52,6 +52,8 @@ export default function BulkKeysView() {
   const [viewingStock, setViewingStock] = useState(null)
   const [stockKeys, setStockKeys] = useState([])
   const [loadingStockKeys, setLoadingStockKeys] = useState(false)
+  const [deletingKeyId, setDeletingKeyId] = useState(null)
+  const [stockSearch, setStockSearch] = useState('')
 
   const [form, setForm] = useState({
     platform: '',
@@ -283,6 +285,7 @@ export default function BulkKeysView() {
   async function handleViewStock(platformSlug, durationDays, platformName, durationLabel, plan = '') {
     setViewingStock({ platformSlug, durationDays, platformName, durationLabel, plan })
     setStockKeys([])
+    setStockSearch('')
     await loadStockKeys(platformSlug, durationDays, plan)
   }
 
@@ -295,6 +298,21 @@ export default function BulkKeysView() {
       toast(err.message, 'error')
     } finally {
       setLoadingStockKeys(false)
+    }
+  }
+
+  async function handleDeleteSingleStockKey(keyItem) {
+    if (!window.confirm(`Tem certeza que deseja apagar a key "${keyItem.key_code}" do estoque?`)) return
+    setDeletingKeyId(keyItem.id)
+    try {
+      await API.deleteReservoirStockKey(keyItem.id)
+      setStockKeys(prev => prev.filter(item => item.id !== keyItem.id))
+      toast(`Key "${keyItem.key_code}" removida do estoque!`)
+      loadStats()
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setDeletingKeyId(null)
     }
   }
 
@@ -961,7 +979,7 @@ export default function BulkKeysView() {
               </div>
             ) : (
               <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>Total: {stockKeys.length} key(s)</span>
                   <button
                     className="btn btn-danger btn-sm"
@@ -971,23 +989,51 @@ export default function BulkKeysView() {
                     <Trash2 size={13} style={{ marginRight: 4 }} /> Apagar Todas
                   </button>
                 </div>
-                {stockKeys.map(k => (
+                <input
+                  type="text"
+                  placeholder="Filtrar key desejada..."
+                  value={stockSearch}
+                  onChange={e => setStockSearch(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    marginBottom: '6px',
+                    borderRadius: '8px',
+                    background: 'rgba(0,0,0,0.3)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text)',
+                    fontSize: '0.85rem'
+                  }}
+                />
+                {stockKeys
+                  .filter(k => !stockSearch.trim() || String(k.key_code || '').toLowerCase().includes(stockSearch.trim().toLowerCase()))
+                  .map(k => (
                   <div
                     key={k.id}
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
+                      gap: '12px',
                       padding: '10px 14px',
                       borderRadius: '8px',
                       background: 'var(--bg-hover)',
                       border: '1px solid var(--border)'
                     }}
                   >
-                    <div>
-                      <strong className="mono" style={{ fontSize: '0.9rem', color: 'var(--primary)' }}>{k.key_code}</strong>
+                    <div style={{ minWidth: 0 }}>
+                      <strong className="mono" style={{ fontSize: '0.9rem', color: 'var(--primary)', wordBreak: 'break-all' }}>{k.key_code}</strong>
                       <div className="muted" style={{ fontSize: '0.75rem', marginTop: '2px' }}>Adicionada em: {k.created_at}</div>
                     </div>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      disabled={deletingKeyId === k.id}
+                      onClick={() => handleDeleteSingleStockKey(k)}
+                      title={`Apagar key ${k.key_code}`}
+                      style={{ flexShrink: 0, padding: '6px 10px' }}
+                    >
+                      {deletingKeyId === k.id ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+                    </button>
                   </div>
                 ))}
               </>
