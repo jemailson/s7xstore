@@ -2,6 +2,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const jwt = require('jsonwebtoken');
 const config = require('../config');
+const db = require('../database/db');
 const securityService = require('../services/securityService');
 const { authRequired, requireRoles } = require('../middleware/auth');
 const { getClientIp } = require('../utils/helpers');
@@ -21,7 +22,7 @@ router.post('/report-tamper', tamperReportLimiter, async (req, res) => {
   try {
     const ip = getClientIp(req);
     const ua = String(req.headers['user-agent'] || '');
-    const { reason, details, page } = req.body || {};
+    const { reason, details, page, device_id, last_username } = req.body || {};
 
     let userId = null;
     let username = null;
@@ -37,7 +38,39 @@ router.post('/report-tamper', tamperReportLimiter, async (req, res) => {
       } catch (_) {}
     }
 
-    // Não gera alerta se for o próprio Owner testando algo
+    // Se ainda não estiver logado (Visitante), tenta identificar pelo device_id ou último login desse IP
+    if (!username && device_id) {
+      const userByDevice = await db.queryOne(
+        'SELECT id, username, role FROM users WHERE device_id = ? LIMIT 1',
+        [String(device_id).trim()]
+      );
+      if (userByDevice) {
+        userId = userByDevice.id;
+        username = `${userByDevice.username} (via dispositivo)`;
+        role = userByDevice.role;
+      }
+    }
+
+    if (!username && ip && ip !== 'unknown') {
+      const lastLogin = await db.queryOne(
+        "SELECT user_id, username FROM logs WHERE ip_address = ? AND action IN ('login_success', 'discord_login') AND username IS NOT NULL ORDER BY id DESC LIMIT 1",
+        [ip]
+      );
+      if (lastLogin) {
+        userId = lastLogin.user_id || null;
+        username = `${lastLogin.username} (último login do IP)`;
+        if (userId) {
+          const uRow = await db.queryOne('SELECT role FROM users WHERE id = ?', [userId]);
+          if (uRow) role = uRow.role;
+        }
+      }
+    }
+
+    if (!username && last_username) {
+      username = `${String(last_username).trim()} (sessão anterior)`;
+    }
+
+    // Não gera alerta se for o próprio Owner
     if (role === config.roles.OWNER) {
       return res.json({ ok: true, ignored: true });
     }

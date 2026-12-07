@@ -451,8 +451,8 @@ function MainApp() {
   }, [])
 
   useEffect(() => {
-    setSecurityContext(user)
-  }, [user])
+    setSecurityContext(user, !loading)
+  }, [user, loading])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)

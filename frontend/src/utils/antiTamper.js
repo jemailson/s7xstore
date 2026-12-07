@@ -1,8 +1,10 @@
 let currentRole = null
+let authReady = false
 let initialized = false
 const reportedReasons = new Set()
 
 function reportTamper(reason, details) {
+  if (currentRole === 'owner') return
   const key = `${reason}:${details}`
   if (reportedReasons.has(key)) return
   reportedReasons.add(key)
@@ -10,6 +12,8 @@ function reportTamper(reason, details) {
 
   try {
     const token = localStorage.getItem('s7x_token')
+    const deviceId = localStorage.getItem('s7x_device_id') || null
+    const lastUsername = localStorage.getItem('s7x_last_username') || null
     const headers = { 'Content-Type': 'application/json' }
     if (token) headers.Authorization = `Bearer ${token}`
     fetch('/api/security/report-tamper', {
@@ -19,7 +23,9 @@ function reportTamper(reason, details) {
       body: JSON.stringify({
         reason,
         details,
-        page: window.location.pathname
+        page: window.location.pathname,
+        device_id: deviceId,
+        last_username: lastUsername
       })
     }).catch(() => {})
   } catch (_) {}
@@ -38,8 +44,12 @@ function disableReactDevtoolsHook() {
   } catch (_) {}
 }
 
-export function setSecurityContext(user) {
+export function setSecurityContext(user, isResolved = true) {
   currentRole = user?.role || null
+  authReady = isResolved
+  if (user?.username) {
+    try { localStorage.setItem('s7x_last_username', user.username) } catch (_) {}
+  }
 }
 
 export function initAntiTamper() {
@@ -50,13 +60,13 @@ export function initAntiTamper() {
 
   // Bloqueio de atalhos de inspeção / código-fonte / engenharia reversa para não-owners
   document.addEventListener('contextmenu', (e) => {
-    if (currentRole === 'owner') return
+    if (!authReady || currentRole === 'owner') return
     e.preventDefault()
     reportTamper('reverse_engineering', 'Tentativa de abrir menu de contexto (botão direito)')
   })
 
   document.addEventListener('keydown', (e) => {
-    if (currentRole === 'owner') return
+    if (!authReady || currentRole === 'owner') return
     const key = (e.key || '').toUpperCase()
     const ctrlOrMeta = e.ctrlKey || e.metaKey
     const isF12 = key === 'F12'
@@ -72,7 +82,7 @@ export function initAntiTamper() {
 
   // Detecção de automação / scraping (Selenium, Puppeteer, Playwright)
   try {
-    if (navigator.webdriver && currentRole !== 'owner') {
+    if (navigator.webdriver && authReady && currentRole !== 'owner') {
       reportTamper('scanner_probe', 'Navegador automatizado (navigator.webdriver) detectado')
     }
   } catch (_) {}
@@ -100,14 +110,4 @@ export function initAntiTamper() {
       observer.observe(document.documentElement, { childList: true, subtree: true })
     }
   } catch (_) {}
-
-  // Detecção de DevTools aberto por largura/altura anômala em sessões não-owner
-  setInterval(() => {
-    if (currentRole === 'owner' || document.hidden) return
-    const widthThreshold = window.outerWidth - window.innerWidth > 180
-    const heightThreshold = window.outerHeight - window.innerHeight > 180
-    if (widthThreshold || heightThreshold) {
-      reportTamper('reverse_engineering', 'Possível DevTools aberto no navegador')
-    }
-  }, 8000)
 }
